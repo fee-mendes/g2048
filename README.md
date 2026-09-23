@@ -12,9 +12,9 @@ empty, [Laya](https://pypi.org/project/laya/), a fast non-autoregressive
 decision model, makes the first moves.
 
 Every game learns from every other game, live. From an empty table, the bots
-go from random-level play to regularly building 1024s and 2048s. You watch it
-happen in the browser: live boards, scores, max tiles, and ScyllaDB reads,
-writes and latency.
+go from random-level play to building 1024s within half an hour (2048 in ~45%
+of games after ~12k games, in simulation). You watch it happen in the browser:
+live boards, scores, max tiles, and ScyllaDB reads, writes and latency.
 
 ![dashboard](docs/dashboard.png)
 
