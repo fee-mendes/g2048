@@ -1,0 +1,63 @@
+# One command: `docker compose up -d` -> ScyllaDB, the runner (web UI on :8048),
+# Prometheus (:9091) and Grafana (:3001, anonymous viewer, dashboard preloaded).
+#
+# On Apple Silicon, Laya runs much faster natively (MPS) than in Docker (CPU only):
+#   docker compose up -d scylla prometheus grafana
+#   ./run.sh             # runner on the host
+services:
+  scylla:
+    image: scylladb/scylla:2025.4
+    command: --smp 2 --memory 4G --overprovisioned 1 --developer-mode 1 --api-address 0.0.0.0
+    ports:
+      - "9042:9042"
+      - "19042:19042" # shard-aware port
+      - "9180:9180"   # ScyllaDB server-side metrics for Prometheus
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'SELECT now() FROM system.local' || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+    volumes:
+      - scylla-data:/var/lib/scylla
+
+  runner:
+    build: .
+    depends_on:
+      scylla:
+        condition: service_healthy
+    environment:
+      SCYLLA_HOSTS: scylla
+      CONCURRENT_GAMES: ${CONCURRENT_GAMES:-400}
+      KEY_MODE: ${KEY_MODE:-rel1m}
+      EPSILON: ${EPSILON:-0.05}
+      DECIDER: ${DECIDER:-laya}
+      LAYA_DEVICE: ${LAYA_DEVICE:-cpu}
+    ports:
+      - "8048:8048"
+    volumes:
+      - hf-cache:/root/.cache/huggingface
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    volumes:
+      - ./dashboards/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9091:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/g2048.json
+    volumes:
+      - ./dashboards/grafana-provisioning:/etc/grafana/provisioning:ro
+      - ./dashboards/g2048.json:/var/lib/grafana/dashboards/g2048.json:ro
+    ports:
+      - "3001:3000"
+
+volumes:
+  scylla-data:
+  hf-cache:

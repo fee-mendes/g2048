@@ -1,0 +1,6 @@
+laya>=0.3.10
+scylla-driver>=3.29
+aiohttp>=3.9
+prometheus-client>=0.20
+pytest>=8
+lz4>=4

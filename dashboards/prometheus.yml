@@ -1,0 +1,11 @@
+global:
+  scrape_interval: 5s
+scrape_configs:
+  - job_name: runner
+    static_configs:
+      # Works for both the compose runner (published on the host's :8048) and ./run.sh.
+      # Don't also list runner:8048: the same process would be scraped twice.
+      - targets: ["host.docker.internal:8048"]
+  - job_name: scylla
+    static_configs:
+      - targets: ["scylla:9180"]

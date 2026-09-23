@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: g2048
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2048 Decision Loop</title>
+<style>
+:root {
+  --bg: #0d1117; --panel: #151b23; --panel2: #1c2430; --line: #2a3441; --text: #e6edf3;
+  --muted: #8b98a8; --memory: #2dd4bf; --explore: #f5b83d; --laya: #a78bfa; --fallback: #f87171;
+  --read: #60a5fa; --write: #f472b6; --score: #fbbf24; --good: #34d399;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 14px 20px;
+  border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; }
+h1 { font-size: 18px; margin: 0; letter-spacing: .2px; }
+h1 small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+.pills { display: flex; gap: 6px; flex-wrap: wrap; }
+.pill { font-size: 12px; padding: 3px 9px; border-radius: 99px; background: var(--panel2);
+  border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.pill b { color: var(--text); font-weight: 600; }
+.controls { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.controls label { color: var(--muted); font-size: 12px; }
+input[type=number] { width: 84px; background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+  border-radius: 6px; padding: 6px 8px; font: inherit; }
+button { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+  padding: 6px 12px; font: inherit; cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button.danger { color: var(--fallback); }
+main { padding: 16px 20px 28px; display: grid; gap: 16px; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+.kpi .l { color: var(--muted); font-size: 12px; }
+.kpi .v { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.kpi .s { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 16px; }
+@media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.panel h2 { font-size: 13px; font-weight: 600; margin: 0 0 10px; color: var(--muted);
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; font-weight: 400; font-size: 12px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.boards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.board { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px; transition: border-color .2s; }
+.board.p-memory { border-color: color-mix(in srgb, var(--memory) 55%, var(--line)); }
+.board.p-laya { border-color: color-mix(in srgb, var(--laya) 55%, var(--line)); }
+.board.p-explore { border-color: color-mix(in srgb, var(--explore) 55%, var(--line)); }
+.bhead { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+.bhead b { color: var(--text); }
+.cells { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; background: #0b0f14; padding: 5px; border-radius: 8px; }
+.cell { aspect-ratio: 1; border-radius: 5px; display: grid; place-items: center; font-weight: 700;
+  font-variant-numeric: tabular-nums; background: #1a212b; color: #1b1b1b; font-size: 17px; }
+.cell.k4 { font-size: 14px; } .cell.k5 { font-size: 12px; }
+.bfoot { display: flex; align-items: center; gap: 8px; margin-top: 8px; min-height: 22px; font-size: 12px; }
+.badge { padding: 2px 8px; border-radius: 99px; font-weight: 600; font-size: 11px; color: #0d1117; }
+.badge.memory { background: var(--memory); } .badge.laya { background: var(--laya); }
+.badge.explore { background: var(--explore); } .badge.fallback { background: var(--fallback); }
+.badge.over { background: var(--muted); }
+.arrow { font-size: 16px; }
+.opts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 6px; }
+.opt { background: #0b0f14; border-radius: 5px; padding: 3px 4px; font-size: 10.5px; color: var(--muted);
+  text-align: center; border: 1px solid transparent; font-variant-numeric: tabular-nums; line-height: 1.25; }
+.opt.sel { border-color: var(--text); color: var(--text); }
+.opt .bar { height: 3px; border-radius: 2px; margin-top: 3px; background: var(--line); overflow: hidden; }
+.opt .bar span { display: block; height: 100%; }
+.charts { display: grid; gap: 12px; }
+canvas { width: 100%; display: block; }
+.chart { height: 150px; }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 800px) { .row2 { grid-template-columns: 1fr; } }
+.bars { height: 150px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; padding: 3px 9px; font-size: 12px; background: transparent; color: var(--muted); }
+.seg button.on { background: var(--panel2); color: var(--text); }
+.note { color: var(--muted); font-size: 12px; margin-top: 6px; }
+#conn { width: 8px; height: 8px; border-radius: 50%; background: var(--fallback); display: inline-block; }
+#conn.on { background: var(--good); }
+</style>
+</head>
+<body>
+<header>
+  <h1><span id="conn"></span> 2048 Decision Loop <small>Laya + ScyllaDB</small></h1>
+  <div class="pills" id="pills"></div>
+  <div class="controls">
+    <label for="games">Concurrent games</label>
+    <input id="games" type="number" min="0" max="20000" step="50">
+    <button id="apply">Apply</button>
+    <button id="pause">Pause</button>
+    <button id="reset" class="danger" title="TRUNCATE g2048.afterstates">Reset memory</button>
+  </div>
+</header>
+<main>
+  <section class="kpis" id="kpis"></section>
+  <section class="grid">
+    <div class="panel">
+      <h2>Live games <span class="legend">
+        <span><i style="background:var(--memory)"></i>memory</span>
+        <span><i style="background:var(--explore)"></i>explore</span>
+        <span><i style="background:var(--laya)"></i>Laya</span></span></h2>
+      <div class="boards" id="boards"></div>
+      <div class="note">Spotlight games are slowed down so you can follow them; the rest run at full speed.
+        Under each board, per move: the value of the board it leads to (points now + average points scored afterwards, from memory) and how many times that board was reached; or Laya's probabilities when memory knows none of them.</div>
+    </div>
+    <div class="charts">
+      <div class="panel"><h2>Decisions / second by path
+        <span class="seg" id="win"><button data-w="300">5m</button><button data-w="1800" class="on">30m</button><button data-w="0">all</button></span></h2>
+        <canvas class="chart" id="c-dps"></canvas></div>
+      <div class="panel"><h2>Memory hit rate <span class="legend" id="lg-hit"></span></h2><canvas class="chart" id="c-hit"></canvas></div>
+      <div class="panel"><h2>Average final score (last 500 games) <span class="legend" id="lg-score"></span></h2><canvas class="chart" id="c-score"></canvas></div>
+      <div class="panel"><h2>Latency, ms (log scale)
+        <span class="legend"><span><i style="background:var(--read)"></i>ScyllaDB read p99</span><span><i style="background:var(--write)"></i>ScyllaDB write p99</span><span><i style="background:var(--read);opacity:.45"></i>read p50</span><span><i style="background:var(--muted)"></i>client read p99</span></span></h2>
+        <canvas class="chart" id="c-lat"></canvas></div>
+    </div>
+  </section>
+  <section class="row2">
+    <div class="panel"><h2>Max tile, last 1000 games</h2><canvas class="bars" id="c-tiles"></canvas></div>
+    <div class="panel"><h2>Hit rate by turn number (recent)</h2><canvas class="bars" id="c-turn"></canvas></div>
+  </section>
+</main>
+<script>
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const C = { memory: css('--memory'), explore: css('--explore'), laya: css('--laya'), fallback: css('--fallback'),
+  read: css('--read'), write: css('--write'), score: css('--score'), muted: css('--muted'), line: css('--line'), text: css('--text') };
+const RANDOM_BASELINE = 1100;  // measured: uniform random legal moves (scripts/simulate.py)
+let history = [], summary = null, status = {}, win = 1800, nSpot = 6;
+const ARROWS = { U: '↑', D: '↓', L: '←', R: '→' };
+
+// ---------- formatting ----------
+const fmt = (v, d = 0) => v == null ? '–' : Number(v).toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
+const fmtK = v => v == null ? '–' : v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e4 ? (v / 1e3).toFixed(1) + 'k' : fmt(v);
+const avg = (arr, f) => { const xs = arr.map(f).filter(x => x != null); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null; };
+
+// ---------- tiles ----------
+const TILE = { 2: ['#eee4da', '#1b1b1b'], 4: ['#ede0c8', '#1b1b1b'], 8: ['#f2b179', '#fff'], 16: ['#f59563', '#fff'],
+  32: ['#f67c5f', '#fff'], 64: ['#f65e3b', '#fff'], 128: ['#edcf72', '#fff'], 256: ['#edcc61', '#fff'],
+  512: ['#edc850', '#fff'], 1024: ['#edc53f', '#fff'], 2048: ['#edc22e', '#fff'], 4096: ['#3c3a32', '#fff'] };
+
+function renderBoard(el, f) {
+  const cells = el.querySelectorAll('.cell');
+  f.board.flat().forEach((v, i) => {
+    const c = cells[i];
+    const [bg, fg] = v ? (TILE[v] || TILE[4096]) : ['#1a212b', '#000'];
+    c.style.background = bg; c.style.color = fg;
+    c.textContent = v || '';
+    c.className = 'cell' + (v >= 1000 ? ' k4' : '') + (v >= 10000 ? ' k5' : '');
+  });
+  el.className = 'board p-' + f.path;
+  el.querySelector('.score').textContent = fmt(f.score);
+  el.querySelector('.turn').textContent = f.turn;
+  const foot = el.querySelector('.bfoot');
+  const label = f.path === 'laya' ? 'Laya' : f.path;
+  foot.innerHTML = `<span class="badge ${f.path}">${f.path === 'over' ? 'game over' : label}</span>` +
+    (f.move ? `<span class="arrow">${ARROWS[f.move]}</span>` : '') +
+    (f.path === 'laya' && f.conf != null ? `<span style="color:var(--muted)">confidence ${f.conf.toFixed(3)}</span>` : '') +
+    (f.path !== 'laya' && f.mem && Object.keys(f.mem).length ? `<span style="color:var(--muted)">${fmt(Object.values(f.mem).reduce((a, m) => a + m.plays, 0))} visits to these boards</span>` : '');
+  const opts = el.querySelector('.opts');
+  if (f.path === 'over') { opts.innerHTML = ''; return; }
+  const useProbs = f.path === 'laya' && f.probs;
+  const maxVal = Math.max(1, ...Object.values(f.mem || {}).map(m => m.value));
+  opts.innerHTML = 'UDLR'.split('').map(m => {
+    let top, frac, col;
+    if (useProbs) { const p = f.probs[m] || 0; top = (p * 100).toFixed(0) + '%'; frac = p; col = C.laya; }
+    else { const s = (f.mem || {})[m]; top = s ? (s.plays ? `${fmtK(s.value)} · ${fmtK(s.plays)}×` : 'new') : '–'; frac = s ? Math.max(0, s.value) / maxVal : 0; col = f.path === 'explore' ? C.explore : C.memory; }
+    return `<div class="opt ${m === f.move ? 'sel' : ''}">${ARROWS[m]} ${top}<div class="bar"><span style="width:${(frac * 100).toFixed(0)}%;background:${col}"></span></div></div>`;
+  }).join('');
+}
+
+function ensureBoards(n) {
+  const root = document.getElementById('boards');
+  while (root.children.length < n) {
+    const d = document.createElement('div');
+    d.className = 'board';
+    d.innerHTML = `<div class="bhead"><span>score <b class="score">0</b></span><span>turn <b class="turn">0</b></span></div>
+      <div class="cells">${'<div class="cell"></div>'.repeat(16)}</div><div class="bfoot"></div><div class="opts"></div>`;
+    root.appendChild(d);
+  }
+}
+
+// ---------- charts ----------
+function setupCanvas(cv) {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(r.width * dpr) || cv.height !== Math.round(r.height * dpr)) {
+    cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+  }
+  const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, r.width, r.height);
+  return [ctx, r.width, r.height];
+}
+function niceMax(v) { if (!(v > 0)) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p; return 10 * p; }
+function tfmt(s) { s = Math.round(s); const m = Math.floor(s / 60); return m >= 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}` : `${m}:${String(s % 60).padStart(2, '0')}`; }
+
+// series: [{get, color, fill?, alpha?, dash?}], stacked: bool
+function lineChart(id, data, series, { stacked = false, yFmt = fmtK, yMax = null, refs = [], log = false } = {}) {
+  const cv = document.getElementById(id); const [ctx, W, H] = setupCanvas(cv);
+  const L = 46, R = 8, T = 8, B = 20, w = W - L - R, h = H - T - B;
+  if (data.length < 2) { ctx.fillStyle = C.muted; ctx.font = '12px system-ui'; ctx.fillText('waiting for data…', L, T + 20); return; }
+  const t0 = data[0].t, t1 = data[data.length - 1].t;
+  const vals = data.map(d => { let acc = 0; return series.map(s => { const v = s.get(d); if (!stacked) return v; acc += v || 0; return acc; }); });
+  const finite = vals.flat().filter(v => v != null && v > 0);
+  let mx = yMax ?? niceMax(Math.max(...finite, ...refs.map(r => r.v)) * 1.1);
+  let lo = 0, hi = 0, Y;
+  if (log) {
+    lo = Math.floor(Math.log10(Math.min(...finite, 1))); hi = Math.ceil(Math.log10(Math.max(...finite, 1) * 1.01));
+    if (hi <= lo) hi = lo + 1;
+    Y = v => T + h - (Math.log10(Math.max(v, Math.pow(10, lo))) - lo) / (hi - lo) * h;
+  } else Y = v => T + h - Math.min(v, mx) / mx * h;
+  const X = t => L + (t1 === t0 ? 0 : (t - t0) / (t1 - t0) * w);
+  ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.fillStyle = C.muted; ctx.font = '11px system-ui'; ctx.textAlign = 'right';
+  const ticks = log ? Array.from({ length: hi - lo + 1 }, (_, i) => Math.pow(10, lo + i)) : [0, 1, 2, 3, 4].map(i => mx * i / 4);
+  for (const v of ticks) { const y = Y(v); ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(W - R, y); ctx.stroke(); ctx.fillText(yFmt(v), L - 6, y + 4); }
+  ctx.textAlign = 'center';
+  for (let i = 0; i <= 4; i++) { const t = t0 + (t1 - t0) * i / 4; ctx.fillText(tfmt(t), Math.min(Math.max(X(t), L + 14), W - R - 14), H - 5); }
+  for (const r of refs) { ctx.setLineDash([4, 4]); ctx.strokeStyle = C.muted; ctx.beginPath(); ctx.moveTo(L, Y(r.v)); ctx.lineTo(W - R, Y(r.v)); ctx.stroke(); ctx.setLineDash([]); ctx.textAlign = 'left'; ctx.fillText(r.label, L + 4, Y(r.v) - 4); }
+  series.forEach((s, si) => {
+    ctx.strokeStyle = s.color; ctx.globalAlpha = s.alpha ?? 1; ctx.lineWidth = 1.8; ctx.setLineDash(s.dash || []);
+    ctx.beginPath(); let started = false;
+    data.forEach((d, i) => { const v = vals[i][si]; if (v == null) { started = false; return; } const x = X(d.t), y = Y(v); started ? ctx.lineTo(x, y) : ctx.moveTo(x, y); started = true; });
+    ctx.stroke(); ctx.setLineDash([]);
+    if (stacked) {
+      ctx.beginPath(); data.forEach((d, i) => { const x = X(d.t), y = Y(vals[i][si] || 0); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+      for (let i = data.length - 1; i >= 0; i--) { const lo = si ? vals[i][si - 1] || 0 : 0; ctx.lineTo(X(data[i].t), Y(lo)); }
+      ctx.closePath(); ctx.fillStyle = s.color; ctx.globalAlpha = .35; ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  });
+}
+
+function barChart(id, labels, values, { color = C.memory, yFmt = fmtK, yMax = null, sub = null } = {}) {
+  const cv = document.getElementById(id); const [ctx, W, H] = setupCanvas(cv);
+  const L = 40, R = 6, T = 14, B = 20, w = W - L - R, h = H - T - B;
+  if (!labels.length) { ctx.fillStyle = C.muted; ctx.font = '12px system-ui'; ctx.fillText('no games finished yet', L, T + 20); return; }
+  const mx = yMax ?? niceMax(Math.max(...values) * 1.1), bw = w / labels.length;
+  ctx.font = '11px system-ui'; ctx.textAlign = 'right'; ctx.fillStyle = C.muted; ctx.strokeStyle = C.line;
+  for (let i = 0; i <= 2; i++) { const v = mx * i / 2, y = T + h - v / mx * h; ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(W - R, y); ctx.stroke(); ctx.fillText(yFmt(v), L - 6, y + 4); }
+  ctx.textAlign = 'center';
+  labels.forEach((lab, i) => {
+    const v = values[i], bh = v / mx * h, x = L + i * bw + bw * .15;
+    ctx.fillStyle = typeof color === 'function' ? color(i) : color; ctx.fillRect(x, T + h - bh, bw * .7, bh);
+    ctx.fillStyle = C.muted; ctx.fillText(lab, L + i * bw + bw / 2, H - 5);
+    if (sub) { ctx.fillStyle = C.text; ctx.fillText(sub(i), L + i * bw + bw / 2, T + h - bh - 4); }
+  });
+}
+
+// ---------- page ----------
+function kpi(label, value, sub, color) {
+  return `<div class="kpi"><div class="l">${label}</div><div class="v" style="${color ? 'color:' + color : ''}">${value}</div><div class="s">${sub || '&nbsp;'}</div></div>`;
+}
+
+function render() {
+  const data = win ? history.filter(p => p.t >= (history.at(-1)?.t ?? 0) - win) : history;
+  const last5 = history.slice(-5);
+  const dps = avg(last5, p => Object.values(p.dps).reduce((a, b) => a + b, 0));
+  const hit = avg(last5, p => p.hit);
+  const lp = history.at(-1) || {};
+  const tot = summary?.totals || {};
+  document.getElementById('kpis').innerHTML = [
+    kpi('Decisions / s', fmtK(dps), `${fmtK(lp.reads_s)} reads/s · ${fmtK(lp.writes_s)} writes/s`),
+    kpi('Memory hit rate', hit == null ? '–' : (hit * 100).toFixed(1) + '%', 'decisions served without Laya', C.memory),
+    kpi('Avg final score', fmtK(lp.avg_score), `random baseline ≈ ${fmtK(RANDOM_BASELINE)}`, C.score),
+    lp.srv_read_p99 != null
+      ? kpi('ScyllaDB read p99', fmt(lp.srv_read_p99, 2) + ' ms', `p50 ${fmt(lp.srv_read_p50, 2)} · client p99 ${fmt(lp.read_p99, 1)} ms`, C.read)
+      : kpi('Read p99 (client)', lp.read_p99 == null ? '–' : fmt(lp.read_p99, 2) + ' ms', `p50 ${fmt(lp.read_p50, 2)} ms`, C.read),
+    lp.srv_write_p99 != null
+      ? kpi('ScyllaDB write p99', fmt(lp.srv_write_p99, 2) + ' ms', `p50 ${fmt(lp.srv_write_p50, 2)} · client p99 ${fmt(lp.write_p99, 1)} ms`, C.write)
+      : kpi('Write p99 (client)', lp.write_p99 == null ? '–' : fmt(lp.write_p99, 2) + ' ms', `p50 ${fmt(lp.write_p50, 2)} ms · counters`, C.write),
+    kpi('Laya states / s', fmt(lp.laya_states_s, 0), lp.laya_batch_ms ? `batch ${fmt(lp.laya_avg_batch, 0)} in ${fmt(lp.laya_batch_ms, 0)} ms` : 'idle', C.laya),
+    kpi('Games', fmtK(tot.games || 0), `${fmt(lp.games_s, 1)}/s · ${fmtK(lp.active)} active`),
+    kpi('Best', fmtK(summary?.best_tile || 0), `best score ${fmtK(summary?.best_score || 0)}`),
+  ].join('');
+
+  lineChart('c-dps', data, [
+    { get: p => p.dps.memory, color: C.memory }, { get: p => p.dps.explore, color: C.explore },
+    { get: p => p.dps.laya, color: C.laya }, { get: p => p.dps.fallback, color: C.fallback }], { stacked: true });
+  lineChart('c-hit', data, [{ get: p => p.hit == null ? null : p.hit * 100, color: C.memory }], { yMax: 100, yFmt: v => v.toFixed(0) + '%' });
+  lineChart('c-score', data, [{ get: p => p.avg_score, color: C.score }], { refs: [{ v: RANDOM_BASELINE, label: 'random baseline' }] });
+  const srv = data.some(p => p.srv_read_p99 != null);
+  lineChart('c-lat', data, srv ? [
+      { get: p => p.srv_read_p99, color: C.read }, { get: p => p.srv_write_p99, color: C.write },
+      { get: p => p.srv_read_p50, color: C.read, alpha: .45 }, { get: p => p.read_p99, color: C.muted, dash: [4, 3] }]
+    : [{ get: p => p.read_p99, color: C.read }, { get: p => p.write_p99, color: C.write }, { get: p => p.read_p50, color: C.read, alpha: .45 }],
+    { log: true, yFmt: v => v >= 1 ? fmt(v) : String(+v.toPrecision(1)) });
+
+  if (summary) {
+    const tiles = Object.entries(summary.max_tiles).map(([k, v]) => [+k, v]).sort((a, b) => a[0] - b[0]);
+    const n = tiles.reduce((a, t) => a + t[1], 0) || 1;
+    barChart('c-tiles', tiles.map(t => fmtK(t[0])), tiles.map(t => t[1] / n * 100),
+      { color: i => (TILE[tiles[i][0]] || TILE[4096])[0], yFmt: v => v.toFixed(0) + '%', sub: i => (tiles[i][1] / n * 100).toFixed(0) + '%' });
+    const tb = summary.hit_by_turn.filter(b => b.n > 20);
+    barChart('c-turn', tb.map(b => b.turn + (b.turn >= 600 ? '+' : '')), tb.map(b => b.hit * 100),
+      { yMax: 100, yFmt: v => v.toFixed(0) + '%', sub: i => (tb[i].hit * 100).toFixed(0) + '%' });
+  }
+  const s = status;
+  document.getElementById('pills').innerHTML = [
+    ['decider', s.decider_status], ['key', s.key_mode], ['ε', s.epsilon], ['ScyllaDB', s.scylla], ...(s.procs ? [['workers busy', `${s.workers_busy ?? '–'}/${s.procs}`]] : []),
+    ...(s.paused ? [['state', 'paused']] : [])].map(([k, v]) => `<span class="pill">${k} <b>${v ?? '–'}</b></span>`).join('');
+  document.getElementById('pause').textContent = s.paused ? 'Resume' : 'Pause';
+}
+
+let ws;
+function connect() {
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  ws.onopen = () => document.getElementById('conn').classList.add('on');
+  ws.onclose = () => { document.getElementById('conn').classList.remove('on'); setTimeout(connect, 1500); };
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.type === 'hello') {
+      history = m.history; status = m.status; nSpot = m.n_spotlight; ensureBoards(nSpot);
+      document.getElementById('games').value = status.concurrency;
+      m.spot.forEach(f => renderBoard(document.getElementById('boards').children[f.slot], f));
+      render();
+    } else if (m.type === 'tick') {
+      if (history.length && m.point.t < history.at(-1).t) history = [];  // server reset
+      history.push(m.point); if (history.length > 3600) history.shift();
+      summary = m.summary; status = m.status; render();
+    } else if (m.type === 'spot') {
+      ensureBoards(m.slot + 1); renderBoard(document.getElementById('boards').children[m.slot], m);
+    } else if (m.type === 'status') {
+      status = m.status; render();
+    }
+  };
+}
+const send = o => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
+document.getElementById('apply').onclick = () => send({ op: 'concurrency', value: +document.getElementById('games').value });
+document.getElementById('pause').onclick = () => send({ op: status.paused ? 'resume' : 'pause' });
+document.getElementById('reset').onclick = () => {
+  if (confirm('Truncate g2048.afterstates and start learning from scratch?')) { history = []; send({ op: 'reset' }); }
+};
+document.getElementById('win').onclick = e => {
+  if (!e.target.dataset.w) return; win = +e.target.dataset.w;
+  document.querySelectorAll('#win button').forEach(b => b.classList.toggle('on', b === e.target)); render();
+};
+window.addEventListener('resize', render);
+connect();
+</script>
+</body>
+</html>
