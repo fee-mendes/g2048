@@ -42,7 +42,7 @@ SCYLLA_HOSTS=node-0.aws-us-east-1.xxxx.clusters.scylla.cloud,node-1...,node-2...
 SCYLLA_USER=scylla SCYLLA_PASSWORD=... SCYLLA_DC=AWS_US_EAST_1 SCYLLA_RF=3 ./run.sh
 ```
 
-**Fresh demo:** press *Reset memory* in the dashboard, or run `python -m scripts.reset`
+**Fresh demo:** press *Reset memory* in the dashboard, or run `.venv/bin/python -m scripts.reset`
 (truncates `g2048.ntuple`, using the same environment variables).
 
 ## What happens every turn
