@@ -165,13 +165,32 @@ it (8.2k at 1.5k games). The runner now divides by min(workers, local touches)
 instead, which simulated ~65% higher at 3k games (see *Why patterns, and why
 TD*). It hasn't been re-measured live yet.
 
-Laya itself (English checkpoint, `predict_batch`): ~27 ms for one state and
-~9–10 ms per state in batches of 32–128 on MPS, so ~60–100 decisions/s. Its
-zero-shot 2048 play is close to uniform: calibrated confidence is about
-0.002–0.03, and it prefers "down" 85% of the time on random boards. With
-n-tuple memory, patterns become familiar within the first few hundred moves,
-so Laya only plays the opening seconds of a fresh run. The learning comes
-from memory, not from the model.
+### Laya on its own
+
+`scripts/laya_bench.py` plays the same 60 seeded games with each decider, without memory:
+
+| decider | avg score | median | reached 256 / 512 | move mix U / D / L / R |
+|---|---|---|---|---|
+| random legal move | 1,049 | 1,008 | 7% / 0% | 25 / 25 / 25 / 25 |
+| greedy: most points now | 1,840 | 1,454 | 30% / 3% | 25 / 25 / 26 / 25 |
+| Laya, spec prompt (raw board) | 882 | 736 | 5% / 0% | 21 / **66** / 5 / 8 |
+| Laya + per-move facts in the state | 1,124 | 1,102 | 8% / 0% | **66** / 17 / 8 / 10 |
+| Laya + per-move facts as the options | 1,036 | 936 | 3% / 0% | 15 / **69** / 15 / 1 |
+
+The per-move facts are points scored, empty cells left, whether the largest tile
+stays in a corner, and merges available next, all computed by the game engine.
+
+Zero-shot, Laya (the English checkpoint; version 0.3.10 warns that its
+calibration temperatures are invalid) plays at or below random. That holds even
+when each option is spelled out with the facts that make a move good. Its picks
+follow a strong position bias (66–69% on one option) rather than the content,
+and its confidence averages 0.008–0.05. Batched, it costs ~13 ms per board with
+the spec prompt and ~42–48 ms with the facts.
+
+So in this demo Laya contributes speed and batching, not judgement. The
+learning comes entirely from memory. The `laya` package exposes no training
+API. Making Laya useful here would mean fine-tuning its PyTorch model by hand,
+for example on moves chosen by the learned memory, which is out of scope for v1.
 
 ## Other changes from the original spec
 
