@@ -38,7 +38,7 @@ def env(name, default, cast=str):
 class Main:
     def __init__(self):
         self.n_procs = env("RUNNER_PROCS", max(1, min(8, (os.cpu_count() or 2) // 2)), int)
-        self.target_games = env("CONCURRENT_GAMES", 400, int)
+        self.target_games = env("CONCURRENT_GAMES", 60, int)
         self.n_spotlight = env("SPOTLIGHT_GAMES", 6, int)
         self.agg = Aggregator()
         self.decider = make_decider(on_batch=self.agg.laya_batch)
@@ -55,8 +55,9 @@ class Main:
 
     # --- workers ----------------------------------------------------------------
     def spawn_workers(self, port):
+        env_ = {**os.environ, "RUNNER_PROCS": str(self.n_procs)}
         self.procs = [subprocess.Popen([sys.executable, "-m", "loop.worker", str(i), str(port)],
-                                       cwd=ROOT) for i in range(self.n_procs)]
+                                       cwd=ROOT, env=env_) for i in range(self.n_procs)]
 
     def send(self, w, msg):
         w.write((json.dumps(msg, separators=(",", ":")) + "\n").encode())
@@ -137,8 +138,8 @@ class Main:
 
     def status(self):
         return {"decider": self.decider.name, "decider_status": self.decider.status,
-                "key_mode": env("KEY_MODE", "rel1m"),
-                "epsilon": env("EPSILON", 0.05, float), "concurrency": self.target_games,
+                "tuples": env("TUPLES", "4x4"), "alpha": env("ALPHA", 0.1, float),
+                "epsilon": env("EPSILON", 0.0, float), "concurrency": self.target_games,
                 "procs": self.n_procs, "workers": len(self.workers), "paused": self.paused,
                 "workers_busy": sum(1 for h in self.health.values() if h["decisions"] > 0),
                 "health": self.health,

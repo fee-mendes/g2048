@@ -1,59 +1,77 @@
-"""Move selection from memory. Pure functions: no I/O, easy to test and reuse.
+"""Move selection and learning. Pure functions: no I/O, easy to test and reuse.
 
-The memory stores the value of *afterstates*: the board right after a move and
-before the random tile spawns. An afterstate is a deterministic consequence of
-the move, so "how good is the board I'd land on" is a much sharper question than
-"how good is pressing Down from roughly this board", and it learns far faster
-(scripts/sim_afterstate.py: ~4.5k avg score and 44% of games reaching 512 after
-10k games, vs ~1.6k and 1% for per-(board, move) memory).
+The memory is an n-tuple network (engine/ntuple.py): the value of a board is the
+sum of learned weights of its cell patterns. Each turn, every legal move m is
+an option: gain (points it scores now) and value = V(afterstate), where the
+afterstate is the board right after the move, before the random tile.
 
-Per turn, each legal move m is an option (m, gain, plays, future_sum):
-gain = points the move scores now; plays/future_sum = memory for its afterstate.
-
-  no afterstate seen yet  -> ask the decider (Laya)                      path=laya
+  memory barely knows these boards  -> ask the decider (Laya)          path=laya
+  (the best option has < MIN_COVERAGE of its patterns in memory)
   else, one draw r:
-    r < EPSILON           -> least-played option (random tie-break)      path=explore
-    otherwise             -> UCB1 on gain + mean future score            path=memory
+    r < EPSILON                     -> random legal move               path=explore
+    otherwise                       -> argmax gain + value             path=memory
 
-Unseen afterstates get value 0 plus the largest exploration bonus, so they get
-tried. Values are normalized by the best option's value so UCB_C is scale-free.
+Learning is TD(0) on afterstates: after choosing the next move, the previous
+afterstate's value is moved toward what followed, gain' + V(afterstate'), and
+toward 0 when the game ends. The step is spread over that board's patterns.
+Every step is an addition, so weights live in ScyllaDB counters as integers
+(weight * SCALE).
 """
-import math
 from dataclasses import dataclass
 
 
 @dataclass
 class PolicyConfig:
-    epsilon: float = 0.05
-    ucb_c: float = 0.1
+    epsilon: float = 0.0          # TD learns fine greedily: tile spawns are random enough
+    min_coverage: float = 0.5     # below this, memory is too new to trust: ask Laya
+    alpha: float = 0.1            # TD step size, before dividing by the number of patterns
+    scale: int = 1000             # weights are stored as round(weight * scale)
 
 
 @dataclass
 class Option:
     move: str
     gain: int
-    plays: int = 0
-    future: int = 0
+    value: float = 0.0
+    coverage: float = 0.0         # fraction of this afterstate's patterns found in memory
 
     @property
-    def value(self):
-        return self.gain + (self.future / self.plays if self.plays else 0.0)
+    def total(self):
+        return self.gain + self.value
+
+
+def value(features, weights, scale):
+    """V(board) = sum of its patterns' weights (missing patterns weigh 0)."""
+    return sum(weights.get(f, 0) for f in features) / scale
+
+
+def coverage(features, weights):
+    return sum(1 for f in features if f in weights) / len(features)
 
 
 def choose(options, rng, cfg):
     """Return (move, path). move is None when path == 'laya' (caller asks the decider)."""
-    if not any(o.plays for o in options):
+    if max(o.coverage for o in options) < cfg.min_coverage:
         return None, "laya"
-    if rng.random() < cfg.epsilon:
-        least = min(o.plays for o in options)
-        return rng.choice([o for o in options if o.plays == least]).move, "explore"
-    return ucb(options, cfg.ucb_c).move, "memory"
+    if cfg.epsilon and rng.random() < cfg.epsilon:
+        return rng.choice(options).move, "explore"
+    return max(options, key=lambda o: o.total).move, "memory"
 
 
-def ucb(options, c):
-    top = max(abs(o.value) for o in options) or 1.0
-    log_n = math.log(sum(o.plays for o in options) + 1)
-    return max(options, key=lambda o: o.value / top + c * math.sqrt(log_n / (o.plays + 1)))
+def td_increments(features, old_value, target, n_features, cfg):
+    """Counter increments that move V(features) toward target.
+
+    One step of alpha/n * (target - old) per pattern occurrence; a pattern that
+    occurs k times on the board (symmetric boards) gets k steps, matching how it
+    counts k times in V.
+    """
+    step = round(cfg.alpha / n_features * (target - old_value) * cfg.scale)
+    if not step:
+        return {}
+    inc = {}
+    for f in features:
+        inc[f] = inc.get(f, 0) + step
+    return inc
 
 
 def best_legal(probabilities, legal):

@@ -18,9 +18,10 @@ import sys
 
 from engine.canonical import canonical, to_canonical, to_real, transform
 from engine.game2048 import MOVES, Game, slide
+from engine.ntuple import Features
 from loop.memory import Memory
 from loop.metrics import WorkerStats
-from loop.policy import Option, PolicyConfig, choose
+from loop.policy import Option, PolicyConfig, choose, coverage, td_increments, value
 
 log = logging.getLogger("worker")
 
@@ -32,13 +33,16 @@ def env(name, default, cast=str):
 class Worker:
     def __init__(self, wid, port):
         self.wid, self.port = wid, port
-        self.key_mode = env("KEY_MODE", "rel1m")
-        self.policy = PolicyConfig(epsilon=env("EPSILON", 0.05, float),
-                                   ucb_c=env("UCB_C", 0.1, float))
+        self.features = Features(env("TUPLES", "4x4"))
+        self.policy = PolicyConfig(epsilon=env("EPSILON", 0.0, float),
+                                   min_coverage=env("MIN_COVERAGE", 0.5, float),
+                                   alpha=env("ALPHA", 0.1, float),
+                                   scale=env("WEIGHT_SCALE", 1000, int))
         self.n_spotlight = env("SPOTLIGHT_GAMES", 6, int) if wid == 0 else 0
         self.spot_delay = env("SPOTLIGHT_DELAY_MS", 150, float) / 1000
         self.stats = WorkerStats()
-        self.memory = Memory(on_read=self.stats.read, on_write=self.stats.write)
+        self.memory = Memory(on_read=self.stats.read, on_write=self.stats.write,
+                             writers=env("RUNNER_PROCS", 1, int))
         self.rng = random.Random()
         self.games = {}                 # slot -> task
         self.running = asyncio.Event()
@@ -86,6 +90,7 @@ class Worker:
                 self.running.set()
             elif op == "reset":
                 self.generation += 1
+                self.memory.drop_pending()
 
     # --- games ------------------------------------------------------------------
     def active(self):
@@ -113,53 +118,62 @@ class Worker:
         g = Game(seed=self.rng.random())
         spot = slot < self.n_spotlight
         gen = self.generation
-        traj = []                      # (afterstate key, score right after the move)
+        cfg, n_feat = self.policy, self.features.count
+        prev = None                    # (patterns, value) of the previous afterstate, for TD
         while True:
             if not self.running.is_set():
                 await self.running.wait()
-            # One option per legal move: its afterstate (deterministic) and immediate gain.
+            # One option per legal move: its afterstate (deterministic, before the
+            # random tile), the points it scores now, and the afterstate's patterns.
             opts = []
             for m in MOVES:
                 after, gain = slide(g.board, m)
                 if after != g.board:
-                    opts.append((m, gain, canonical(after, self.key_mode)[0]))
+                    opts.append((m, gain, self.features(after)))
             if not opts:
                 break
             try:
-                mem = await self.memory.read_many([k for _, _, k in opts])
+                weights = await self.memory.read_weights({f for _, _, fs in opts for f in fs})
             except Exception:
-                mem = {}
-            options = [Option(m, gain, *mem.get(k, (0, 0))) for m, gain, k in opts]
-            move, path = choose(options, self.rng, self.policy)
+                weights = {}
+            options = [Option(m, gain, value(fs, weights, cfg.scale), coverage(fs, weights))
+                       for m, gain, fs in opts]
+            move, path = choose(options, self.rng, cfg)
             conf = probs = None
             if move is None:
-                # Nothing known about any afterstate: Laya picks, seeing the board in
+                # Memory barely knows these boards: Laya picks, seeing the board in
                 # canonical orientation (so symmetric boards share one cached answer).
                 _, sym = canonical(g.board)
                 legal = [to_canonical(m, sym) for m, _, _ in opts]
                 cm, conf, probs = await self.decide(transform(g.board, sym), legal, g.turns)
                 move = to_real(cm, sym)
                 probs = {to_real(m, sym): v for m, v in probs.items()}
-            key = next(k for m, _, k in opts if m == move)
+            i = next(i for i, o in enumerate(options) if o.move == move)
+            chosen, feats = options[i], opts[i][2]
+            # TD(0): the previous afterstate led to (points now + value of this afterstate).
+            if prev is not None and gen == self.generation:
+                self.memory.add(td_increments(prev[0], prev[1], chosen.total, n_feat, cfg))
+            prev = (feats, chosen.value)
             _, moved = g.play(move)
             if not moved:  # every path picks a legal move; this is only a safety net
-                move, path = opts[0][0], "fallback"
-                key = opts[0][2]
-                g.play(move)
+                path = "fallback"
+                g.play(opts[0][0])
+                prev = (opts[0][2], options[0].value)
             self.stats.decision(path, g.turns)
-            traj.append((key, g.score))
             if spot:
                 self.publish_spot(slot, g, path, move, options, probs, conf)
                 await asyncio.sleep(self.spot_delay)
         if gen == self.generation:  # a reset happened mid-game: don't write stale outcomes
-            await self.memory.record_game(traj, g.score)
+            if prev is not None:     # game over: nothing more to score after the last afterstate
+                self.memory.add(td_increments(prev[0], prev[1], 0.0, n_feat, cfg))
             self.stats.game_done(g.score, g.max_tile())
         if spot:
             self.publish_spot(slot, g, "over", None, [], None, None)
             await asyncio.sleep(2)
 
     def publish_spot(self, slot, g, path, move, options, probs, conf):
-        mem = {o.move: {"plays": o.plays, "value": round(o.value), "gain": o.gain} for o in options}
+        mem = {o.move: {"value": round(o.total), "gain": o.gain, "coverage": round(o.coverage, 2)}
+               for o in options}
         self.send({"op": "spot", "slot": slot, "board": g.tile_values(), "score": g.score,
                    "turn": g.turns, "path": path, "move": move, "mem": mem,
                    "probs": probs, "conf": conf})
@@ -181,6 +195,7 @@ class Worker:
         loop = asyncio.get_running_loop()
         loop.add_signal_handler(signal.SIGUSR1, self.dump)
         await loop.run_in_executor(None, self.memory.connect)
+        asyncio.create_task(self.memory.flusher())
         await self.serve()
 
 

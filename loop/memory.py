@@ -1,7 +1,13 @@
-"""ScyllaDB-backed shared memory of afterstate outcomes.
+"""ScyllaDB-backed shared memory: n-tuple pattern weights as counters.
 
-One partition per canonical afterstate key (the board right after a move, before
-the random tile): how often it was reached and the points scored after it.
+One single-row partition per (tuple, pattern), holding round(weight * SCALE).
+Every turn reads the weights of all patterns on the candidate boards; learning
+adds increments. Increments are collected locally and flushed every FLUSH_MS as
+one UPDATE per pattern carrying the *average* of that pattern's increments,
+divided by the number of worker processes. Summing them instead diverges:
+concurrent games read the same stale weight and all push the same correction,
+multiplying the step size by the number of games sharing a pattern
+(scripts/sim_ntuple_concurrent.py reproduces both).
 
 Prepared statements only, async execution bridged into asyncio. Counter
 updates are not idempotent, so failed writes are logged and dropped, never
@@ -23,12 +29,13 @@ log = logging.getLogger("memory")
 KEYSPACE = "g2048"
 
 
-def _schema(rf, tablets_clause):
+def _schema(rf):
+    # ScyllaDB 2026.3+ supports counters on tablets, so the keyspace uses the default (tablets).
     return [
         f"CREATE KEYSPACE IF NOT EXISTS {KEYSPACE} WITH replication = "
-        f"{{'class': 'NetworkTopologyStrategy', 'replication_factor': {rf}}}{tablets_clause}",
-        f"CREATE TABLE IF NOT EXISTS {KEYSPACE}.afterstates ("
-        "board text PRIMARY KEY, plays counter, future_score counter)",
+        f"{{'class': 'NetworkTopologyStrategy', 'replication_factor': {rf}}}",
+        f"CREATE TABLE IF NOT EXISTS {KEYSPACE}.ntuple ("
+        "tuple tinyint, pattern int, weight counter, PRIMARY KEY ((tuple, pattern)))",
     ]
 
 
@@ -93,12 +100,16 @@ def _done(fut, on_latency, dt, rows, exc, timer):
 class Memory:
     lost_callbacks = 0
 
-    def __init__(self, on_read=None, on_write=None):
-        """on_read/on_write(seconds, ok) are latency callbacks for metrics."""
+    def __init__(self, on_read=None, on_write=None, writers=1):
+        """on_read/on_write(seconds, ok) are latency callbacks for metrics; writers is
+        how many processes write increments concurrently (each one scales its steps down)."""
+        self.writers = max(1, writers)
         self.on_read = on_read or (lambda s, ok: None)
         self.on_write = on_write or (lambda s, ok: None)
         self.write_errors = 0
+        self.flush_interval = float(os.environ.get("FLUSH_MS", "100")) / 1000
         self._write_sem = asyncio.Semaphore(int(os.environ.get("WRITE_CONCURRENCY", "128")))
+        self._pending = {}      # (tuple, pattern) -> [sum of increments, how many] not yet written
 
     def connect(self):
         hosts = os.environ.get("SCYLLA_HOSTS", "127.0.0.1").split(",")
@@ -117,47 +128,56 @@ class Memory:
         self.cluster = Cluster(hosts, execution_profiles={EXEC_PROFILE_DEFAULT: profile},
                                protocol_version=4, **kw)
         self.session = self.cluster.connect()
-        self._ensure_schema()
+        for stmt in _schema(int(os.environ.get("SCYLLA_RF", "1"))):
+            self.session.execute(stmt)
         self.session.set_keyspace(KEYSPACE)
-        self.q_read = self.session.prepare("SELECT plays, future_score FROM afterstates WHERE board = ?")
+        self.q_read = self.session.prepare("SELECT weight FROM ntuple WHERE tuple = ? AND pattern = ?")
         self.q_write = self.session.prepare(
-            "UPDATE afterstates SET plays = plays + 1, future_score = future_score + ? WHERE board = ?")
+            "UPDATE ntuple SET weight = weight + ? WHERE tuple = ? AND pattern = ?")
         self.q_write.is_idempotent = False
 
-    def _ensure_schema(self):
-        rf = int(os.environ.get("SCYLLA_RF", "1"))
+    async def read(self, feature):
+        """Stored weight of one (tuple, pattern), or None if the row doesn't exist."""
         try:
-            stmts = _schema(rf, " AND tablets = {'enabled': false}")
-            self.session.execute(stmts[0])
-        except Exception as e:  # older ScyllaDB without tablets syntax
-            log.info("keyspace without tablets clause (%s)", e)
-            stmts = _schema(rf, "")
-            self.session.execute(stmts[0])
-        self.session.execute(stmts[1])
-
-    async def read(self, key):
-        """Return (plays, future_score_sum) for one afterstate key, (0, 0) if unseen."""
-        try:
-            rows = await _aio(self.session.execute_async(self.q_read, (key,)), self.on_read)
+            rows = await _aio(self.session.execute_async(self.q_read, feature), self.on_read)
         except TimeoutError:
             self.on_read(SAFETY_TIMEOUT, False)
             raise
-        row = rows[0] if rows else None
-        return (row.plays or 0, row.future_score or 0) if row else (0, 0)
+        return rows[0].weight if rows else None
 
-    async def read_many(self, keys):
-        """{key: (plays, future_score_sum)} for a turn's afterstates: concurrent
-        single-partition reads (token-aware), not a multi-partition IN."""
-        keys = list(dict.fromkeys(keys))
-        res = await asyncio.gather(*(self.read(k) for k in keys), return_exceptions=True)
-        return {k: (r if not isinstance(r, BaseException) else (0, 0)) for k, r in zip(keys, res)}
+    async def read_weights(self, features):
+        """{feature: weight} for the rows that exist, among a turn's distinct features.
+        Concurrent single-partition reads (token-aware); a failed read counts as missing."""
+        feats = list(features)
+        res = await asyncio.gather(*(self.read(f) for f in feats), return_exceptions=True)
+        return {f: w for f, w in zip(feats, res) if w is not None and not isinstance(w, BaseException)}
 
-    async def record(self, key, future_score):
-        """plays += 1, future_score += future_score. Dropped (not retried) on failure."""
+    def add(self, increments):
+        """Queue counter increments {feature: int} for the next flush."""
+        p = self._pending
+        for f, d in increments.items():
+            e = p.get(f)
+            if e is None:
+                p[f] = [d, 1]
+            else:
+                e[0] += d
+                e[1] += 1
+
+    async def flusher(self):
+        """Every FLUSH_MS, write one averaged increment per pattern touched since the last flush."""
+        while True:
+            await asyncio.sleep(self.flush_interval)
+            batch, self._pending = self._pending, {}
+            k = self.writers
+            steps = ((f, round(total / (n * k))) for f, (total, n) in batch.items())
+            writes = [self._write(f, d) for f, d in steps if d]
+            if writes:
+                await asyncio.gather(*writes)
+
+    async def _write(self, feature, delta):
         async with self._write_sem:
             try:
-                await _aio(self.session.execute_async(self.q_write, (future_score, key)),
-                           self.on_write)
+                await _aio(self.session.execute_async(self.q_write, (delta, *feature)), self.on_write)
             except Exception as e:
                 if isinstance(e, TimeoutError):
                     self.on_write(SAFETY_TIMEOUT, False)
@@ -165,15 +185,11 @@ class Memory:
                 if self.write_errors % 1000 == 1:
                     log.warning("dropped counter write(s) (%d so far): %s", self.write_errors, e)
 
-    async def record_game(self, trajectory, final_score):
-        """trajectory: [(afterstate_key, score_after_move)]. Concurrent individual updates,
-        bounded by WRITE_CONCURRENCY: consecutive turns are almost always different
-        partitions, so partition-grouped batches would hold ~one row each, and
-        cross-partition batches are an anti-pattern."""
-        await asyncio.gather(*(self.record(k, final_score - after) for k, after in trajectory))
+    def drop_pending(self):
+        self._pending = {}
 
     def reset(self):
-        self.session.execute("TRUNCATE afterstates", timeout=120)
+        self.session.execute("TRUNCATE ntuple", timeout=120)
 
     def close(self):
         self.cluster.shutdown()

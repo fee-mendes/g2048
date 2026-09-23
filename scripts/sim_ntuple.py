@@ -20,42 +20,14 @@ import random
 import time
 from collections import Counter
 
-from engine.canonical import PERMS
 from engine.game2048 import MOVES, Game, slide
-
-TUPLES = {
-    # Szubert & Jaskowski (2014): two "lines + one" and two "2x3 rectangles".
-    "4x6": [(0, 1, 2, 3, 4, 5), (4, 5, 6, 7, 8, 9), (0, 1, 2, 4, 5, 6), (4, 5, 6, 8, 9, 10)],
-    # Cheaper: two straight 4-cell lines and two 2x2 squares.
-    "4x4": [(0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 4, 5), (5, 6, 9, 10)],
-}
-
-
-def features_fn(tuples):
-    """Return f(board) -> list of (tuple_id, pattern_int) for all tuples x 8 symmetries."""
-    idx = []
-    for t, cells in enumerate(tuples):
-        seen = set()
-        for p in PERMS:
-            mapped = tuple(p[i] for i in cells)
-            if mapped not in seen:  # a tuple can be symmetric to itself
-                seen.add(mapped)
-                idx.append((t, mapped))
-
-    def f(board):
-        out = []
-        for t, cells in idx:
-            v = 0
-            for c in cells:
-                v = (v << 4) | (board[c] if board[c] < 16 else 15)
-            out.append((t, v))
-        return out
-    return f, len(idx)
+from engine.ntuple import TUPLES, Features
 
 
 def run(args):
     rng = random.Random(0)
-    feats, n_feat = features_fn(TUPLES[args.tuples])
+    feats = Features(args.tuples)
+    n_feat = feats.count
     w = {}                                # TD: feature -> weight ; MC: feature -> [n, sum]
     alpha = args.alpha / n_feat
     scale = args.int_scale
@@ -147,7 +119,7 @@ def run(args):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--learn", default="td", choices=["td", "mc"])
-    ap.add_argument("--tuples", default="4x6", choices=list(TUPLES))
+    ap.add_argument("--tuples", default="4x4", choices=list(TUPLES))
     ap.add_argument("--games", type=int, default=30000)
     ap.add_argument("--every", type=int, default=2000)
     ap.add_argument("--alpha", type=float, default=0.1, help="TD step size before dividing by #features")

@@ -6,7 +6,7 @@
 #   ./run.sh             # runner on the host
 services:
   scylla:
-    image: scylladb/scylla:2025.4
+    image: scylladb/scylla:2026.3.1
     command: --smp 2 --memory 4G --overprovisioned 1 --developer-mode 1 --api-address 0.0.0.0
     ports:
       - "9042:9042"
@@ -27,9 +27,8 @@ services:
         condition: service_healthy
     environment:
       SCYLLA_HOSTS: scylla
-      CONCURRENT_GAMES: ${CONCURRENT_GAMES:-400}
-      KEY_MODE: ${KEY_MODE:-rel1m}
-      EPSILON: ${EPSILON:-0.05}
+      CONCURRENT_GAMES: ${CONCURRENT_GAMES:-60}
+      TUPLES: ${TUPLES:-4x4}
       DECIDER: ${DECIDER:-laya}
       LAYA_DEVICE: ${LAYA_DEVICE:-cpu}
     ports:

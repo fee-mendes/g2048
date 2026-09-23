@@ -1,60 +1,81 @@
 import asyncio
 import random
 
+from engine.canonical import transform
+from engine.game2048 import Game
+from engine.ntuple import Features
 from loop.decider import RandomDecider, laya_state
-from loop.policy import Option, PolicyConfig, best_legal, choose
+from loop.policy import (Option, PolicyConfig, best_legal, choose, coverage, td_increments,
+                         value)
 
-CFG = PolicyConfig(epsilon=0.05, ucb_c=0.1)
+CFG = PolicyConfig()
 
 
-def test_nothing_known_asks_decider():
-    opts = [Option("U", 4), Option("L", 0)]
+def test_new_memory_asks_decider():
+    opts = [Option("U", 4, 0.0, 0.1), Option("L", 0, 0.0, 0.3)]
     assert choose(opts, random.Random(0), CFG) == (None, "laya")
 
 
-def test_only_offered_moves_are_returned():
-    rng = random.Random(1)
-    opts = [Option("U", 0, 10, 5000), Option("L", 8, 3, 100)]
-    for _ in range(2000):
-        m, path = choose(opts, rng, CFG)
-        assert m in ("U", "L") and path in ("memory", "explore")
+def test_greedy_on_gain_plus_value():
+    opts = [Option("U", 0, 900.0, 1.0), Option("L", 64, 850.0, 1.0), Option("R", 0, 100.0, 1.0)]
+    assert choose(opts, random.Random(1), CFG) == ("L", "memory")
 
 
-def test_single_draw_explore_rate():
+def test_explore_rate():
     rng = random.Random(2)
-    opts = [Option("U", 0, 100, 100000), Option("L", 0, 100, 50000)]
-    paths = [choose(opts, rng, CFG)[1] for _ in range(20000)]
+    cfg = PolicyConfig(epsilon=0.05)
+    opts = [Option("U", 0, 10.0, 1.0), Option("L", 0, 5.0, 1.0)]
+    paths = [choose(opts, rng, cfg)[1] for _ in range(20000)]
     assert 0.04 < paths.count("explore") / len(paths) < 0.06
-    assert "laya" not in paths
 
 
-def test_exploits_better_afterstate():
-    opts = [Option("U", 0, 500, 500 * 3000), Option("L", 0, 500, 500 * 1000)]
-    assert choose(opts, random.Random(3), PolicyConfig(epsilon=0))[0] == "U"
+def test_value_and_coverage():
+    w = {(0, 1): 2500, (1, 7): -500}
+    feats = [(0, 1), (1, 7), (2, 3), (0, 1)]
+    assert value(feats, w, 1000) == 4.5
+    assert coverage(feats, w) == 0.75
 
 
-def test_immediate_gain_counts():
-    # Same future value; the move that merges now is worth more.
-    opts = [Option("U", 0, 500, 500 * 1000), Option("L", 64, 500, 500 * 1000)]
-    assert choose(opts, random.Random(4), PolicyConfig(epsilon=0))[0] == "L"
+def test_td_increments_move_value_toward_target():
+    f = Features()
+    board = Game(seed=3).board
+    feats = f(board)
+    w = {}
+    for _ in range(200):
+        v = value(feats, w, CFG.scale)
+        for k, d in td_increments(feats, v, 100.0, f.count, PolicyConfig(alpha=0.5)).items():
+            w[k] = w.get(k, 0) + d
+    assert abs(value(feats, w, CFG.scale) - 100.0) < 1.0
 
 
-def test_unseen_afterstate_gets_tried_when_values_are_close():
-    opts = [Option("U", 0, 50, 50 * 1000), Option("L", 0, 0, 0)]
-    # Unseen value is 0, but its exploration bonus is the largest; with a big c it wins.
-    assert choose(opts, random.Random(5), PolicyConfig(epsilon=0, ucb_c=2.0))[0] == "L"
+def test_td_increments_count_repeated_patterns():
+    inc = td_increments([(0, 5), (0, 5), (1, 2)], 0.0, 30.0, 3, PolicyConfig(alpha=1.0))
+    assert inc == {(0, 5): 20000, (1, 2): 10000}
 
 
-def test_explore_picks_least_played():
-    opts = [Option("U", 0, 50, 1), Option("L", 0, 2, 1), Option("R", 0, 50, 1)]
-    rng = random.Random(6)
-    cfg = PolicyConfig(epsilon=1.0)
-    assert {choose(opts, rng, cfg)[0] for _ in range(50)} == {"L"}
+def test_td_increments_zero_step_is_empty():
+    assert td_increments([(0, 1)], 1.0, 1.0, 1, CFG) == {}
 
 
-def test_option_value():
-    assert Option("U", 8, 4, 400).value == 108
-    assert Option("U", 8).value == 8
+def test_ntuple_value_is_symmetry_invariant():
+    f = Features()
+    rng = random.Random(4)
+    w = {}
+    g = Game(seed=5)
+    for _ in range(40):
+        g.play(rng.choice(g.legal_moves()))
+    for feat in f(g.board):
+        w.setdefault(feat, rng.randrange(-5000, 5000))
+    v = value(f(g.board), w, 1000)
+    for s in range(8):
+        assert value(f(transform(g.board, s)), w, 1000) == v
+
+
+def test_feature_count_and_packing():
+    f = Features("4x4")
+    assert f.count == 32
+    feats = f([1, 2, 3, 4] + [0] * 12)
+    assert (0, 0x1234) in feats and (0, 0x4321) in feats
 
 
 def test_best_legal_skips_illegal_top_choice():
