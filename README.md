@@ -79,6 +79,13 @@ from different boards that produce the same shape share one memory entry, and
 the points a move scores right away come for free. Same loop, same ScyllaDB
 access pattern, much stronger play (see *Measured*).
 
+Why rank on average future *points* rather than "chance this branch reaches
+2048"? It was tried (`--policy goal|blend`, with per-board "reached 256…4096"
+counters): at 30k games, P(target)-first scored 3.2k and reached 512 in 19% of
+games, and even a small P bonus hurt (4.5k / 44%), vs 4.9k / 51% for plain
+average points. A reached/not-reached bit is a much noisier signal than points,
+and points already reflect how the branch ends: big tiles come from many merges.
+
 ## Measured
 
 A live run from an empty table on a shared laptop (Apple M-series, 12 cores;
