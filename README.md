@@ -187,10 +187,44 @@ follow a strong position bias (66–69% on one option) rather than the content,
 and its confidence averages 0.008–0.05. Batched, it costs ~13 ms per board with
 the spec prompt and ~42–48 ms with the facts.
 
-So in this demo Laya contributes speed and batching, not judgement. The
-learning comes entirely from memory. The `laya` package exposes no training
-API. Making Laya useful here would mean fine-tuning its PyTorch model by hand,
-for example on moves chosen by the learned memory, which is out of scope for v1.
+Out of the box, then, Laya contributes speed and batching, not judgement.
+
+### Distilling memory into Laya
+
+The learned memory can teach Laya. `scripts/distill.py`:
+1. Takes a teacher: n-tuple weights, either from the simulator
+   (`sim_ntuple.py --save`) or exported from the live `g2048.ntuple` table.
+2. Records 32k boards from 594 teacher-played games (10% random moves, for
+   coverage), each labelled with the teacher's move.
+3. Fine-tunes Laya's PyTorch model on them, with the runner's exact spec prompt,
+   and writes a checkpoint that `laya.load()` accepts.
+
+The `laya` package has no training API, so the script trains the model
+directly: cross-entropy on the teacher's move over the four option markers,
+AdamW, 2 epochs, ~2 hours on an M-series Mac (MPS). Agreement with the teacher
+on held-out boards went from 22% (chance) to 40.7% after epoch 1 and 45.5%
+after epoch 2.
+
+| decider (same 60 games) | avg score | median | 256 / 512 / 1024 / 2048 |
+|---|---|---|---|
+| random legal move | 1,049 | 1,008 | 7% / 0% / 0% / 0% |
+| greedy: most points now | 1,840 | 1,454 | 30% / 3% / 0% / 0% |
+| stock Laya | 882 | 736 | 5% / 0% / 0% / 0% |
+| **fine-tuned Laya** | **2,666** | **2,234** | **50% / 15%** / 0% / 0% |
+| teacher (n-tuple memory) | 23,664 | 24,724 | 98% / 95% / 92% / 53% |
+
+Same prompt and same speed (~14 ms per board, batched). The position bias is
+gone (move mix 19/30/24/28%). Fine-tuned Laya is still ~9× weaker than the
+memory that taught it. Its job is a better first guess on boards memory
+doesn't know, not to replace memory. To use it in the runner:
+`LAYA_MODEL=models/laya-2048 ./run.sh`.
+
+```bash
+.venv/bin/python -m scripts.sim_ntuple --games 8000 --save models/teacher_4x4.pkl   # or: scripts.distill export
+.venv/bin/python -m scripts.distill dataset --stride 10
+.venv/bin/python -m scripts.distill train --epochs 2          # writes models/laya-2048 (1.6 GB)
+.venv/bin/python -m scripts.laya_bench --model models/laya-2048 --variants random,greedy,teacher,laya_spec
+```
 
 ## Other changes from the original spec
 
@@ -240,6 +274,7 @@ model when memory is new) and the ScyllaDB schema don't change.
 | `MIN_COVERAGE` | `0.5` | below this share of known patterns, ask Laya |
 | `EPSILON` | `0` | random-move rate |
 | `DECIDER` | `laya` | `laya` or `random` (no model) |
+| `LAYA_MODEL` | `convaiinnovations/laya` | hub id or local checkpoint folder (e.g. `models/laya-2048` from `scripts/distill.py`) |
 | `LAYA_DEVICE` | auto | `cuda`, `mps` or `cpu` |
 | `LAYA_BATCH` / `LAYA_FLUSH_MS` | `64` / `10` | micro-batch size and max wait |
 | `WRITE_CONCURRENCY` | `128` | in-flight counter updates per worker |
@@ -255,6 +290,7 @@ web/         index.html: live dashboard, no external dependencies
 schema/      schema.cql (the runner also applies it)
 dashboards/  Grafana dashboard + provisioning, prometheus.yml
 scripts/     sim_ntuple.py, sim_ntuple_concurrent.py, simulate.py (earlier board-key designs),
+             laya_bench.py (Laya alone vs baselines), distill.py (teach Laya from memory),
              reset.py, record.py + summarize.py + loadtest.py (run numbers)
 tests/       game rules, every symmetry × move, n-tuple symmetry, TD increments, policy
 ```

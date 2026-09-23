@@ -9,6 +9,9 @@ greedy         most points now (ties: random)
 laya_spec      the runner's prompt (loop/decider.py): raw board, "slide tiles up", ...
 laya_facts     same question, plus per-move facts computed by code in the state
 laya_options   per-move facts written into each option's description (one call per board)
+teacher        the n-tuple memory itself (--teacher weights), for reference
+
+--model points Laya at a fine-tuned checkpoint (scripts/distill.py).
 """
 import argparse
 import random
@@ -51,9 +54,14 @@ def main(a):
     agent = None
     if any(v.startswith("laya") for v in variants):
         import laya
-        agent = laya.load("convaiinnovations/laya")
+        agent = laya.load(a.model)
+    teacher = None
+    if "teacher" in variants:
+        from scripts.distill import Teacher
+        teacher = Teacher(a.teacher)
     seeds = [random.Random(1000 + i).random() for i in range(a.games)]
-    print(f"{'variant':<13} {'avg':>6} {'median':>6} {'max tile 128 / 256 / 512 / 1024':>34} "
+    print(f"model: {a.model}")
+    print(f"{'variant':<13} {'avg':>6} {'median':>6} {'max tile 128 / 256 / 512 / 1024 / 2048':>41} "
           f"{'moves':>6} {'ms/board':>8} {'conf':>6}  move mix")
     for v in variants:
         rng = random.Random(0)
@@ -66,6 +74,8 @@ def main(a):
             legal = [g.legal_moves() for g in active]
             if v == "random":
                 picks = [rng.choice(lm) for lm in legal]
+            elif v == "teacher":
+                picks = [teacher.best(g.board) for g in active]
             elif v == "greedy":
                 picks = [max(lm, key=lambda m: (slide(g.board, m)[1], rng.random())) for g, lm in zip(active, legal)]
             else:
@@ -91,12 +101,12 @@ def main(a):
         scores = [g.score for g in games]
         tiles = Counter(g.max_tile() for g in games)
         dist = " / ".join(f"{100 * sum(c for t, c in tiles.items() if t >= x) / len(games):3.0f}%"
-                          for x in (128, 256, 512, 1024))
+                          for x in (128, 256, 512, 1024, 2048))
         n_moves = sum(mix.values())
         mixs = " ".join(f"{m}:{100 * mix[m] / n_moves:.0f}%" for m in MOVES)
         ms = f"{1000 * laya_time / laya_n:8.1f}" if laya_n else f"{'–':>8}"
         conf = f"{statistics.mean(confs):6.3f}" if confs else f"{'–':>6}"
-        print(f"{v:<13} {statistics.mean(scores):6.0f} {statistics.median(scores):6.0f} {dist:>34} "
+        print(f"{v:<13} {statistics.mean(scores):6.0f} {statistics.median(scores):6.0f} {dist:>41} "
               f"{n_moves / len(games):6.0f} {ms} {conf}  {mixs}", flush=True)
 
 
@@ -104,4 +114,6 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--games", type=int, default=60)
     ap.add_argument("--variants", default="random,greedy,laya_spec,laya_facts,laya_options")
+    ap.add_argument("--model", default="convaiinnovations/laya", help="Laya checkpoint (hub id or folder)")
+    ap.add_argument("--teacher", default="models/teacher_4x4.pkl")
     main(ap.parse_args())

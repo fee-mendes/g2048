@@ -114,6 +114,11 @@ def run(args):
                   f"reads/turn={sum(reads) / len(reads):5.1f}  max tile {dist}  ({time.time() - t0:.0f}s)",
                   flush=True)
             tiles, reads = Counter(), []
+    if args.save:
+        import pickle
+        with open(args.save, "wb") as fh:
+            pickle.dump({"tuples": args.tuples, "scale": scale or 1, "weights": w}, fh)
+        print(f"saved {len(w)} weights to {args.save}")
 
 
 if __name__ == "__main__":
@@ -125,4 +130,5 @@ if __name__ == "__main__":
     ap.add_argument("--alpha", type=float, default=0.1, help="TD step size before dividing by #features")
     ap.add_argument("--epsilon", type=float, default=0.05, help="mc only; TD is greedy")
     ap.add_argument("--int-scale", type=int, default=0, help="td: integer weights (counter-compatible)")
+    ap.add_argument("--save", help="td: pickle the learned weights here (teacher for scripts/distill.py)")
     run(ap.parse_args())

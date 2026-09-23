@@ -69,6 +69,8 @@ class LayaDecider:
     def __init__(self, on_batch=None):
         """on_batch(n_states, seconds) is called after every model call (for metrics)."""
         self.device = os.environ.get("LAYA_DEVICE") or None  # None: laya picks cuda/mps/cpu
+        # Hub id or a local checkpoint folder, e.g. one written by scripts/distill.py.
+        self.model_id = os.environ.get("LAYA_MODEL", "convaiinnovations/laya")
         self.batch = int(os.environ.get("LAYA_BATCH", "64"))
         self.flush = float(os.environ.get("LAYA_FLUSH_MS", "10")) / 1000
         self.cache = _LRU(int(os.environ.get("LAYA_CACHE", "200000")))
@@ -84,8 +86,9 @@ class LayaDecider:
         import laya
         loop = asyncio.get_running_loop()
         self.agent = await loop.run_in_executor(
-            self.pool, lambda: laya.load("convaiinnovations/laya", device=self.device))
-        self.status = "ready (%s)" % self.agent.device
+            self.pool, lambda: laya.load(self.model_id, device=self.device))
+        tuned = "" if self.model_id == "convaiinnovations/laya" else ", " + os.path.basename(self.model_id.rstrip("/"))
+        self.status = "ready (%s%s)" % (self.agent.device, tuned)
         self.queue = asyncio.PriorityQueue()
         self._task = asyncio.create_task(self._batcher())
 
