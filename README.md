@@ -125,7 +125,31 @@ The main lessons:
 
 ## Measured
 
-LIVE_RESULTS
+A live run from an empty table on a shared laptop (Apple M-series, 12 cores;
+ScyllaDB 2026.3.1 in Docker Desktop with `--smp 2`, 4 GB; Laya on MPS; 6 worker
+processes; 60 concurrent games). Everything, including the load generator,
+shares one machine, so treat throughput and latency as illustrative, not as a
+benchmark:
+
+| minute | games | avg score (last 500) | decisions/s | reads/s | counter writes/s | ScyllaDB read p99 (server) |
+|---|---|---|---|---|---|---|
+| 5 | 332 | 4,827 | 450 | 36k | 5.8k | 6 ms |
+| 10 | 668 | 5,517 | 491 | 38k | 6.3k | 10 ms |
+| 15 | 947 | 6,166 | 464 | 38k | 6.1k | 6 ms |
+| 20 | 1,214 | 7,046 | 468 | 39k | 6.2k | 20 ms |
+| 30 | 1,707 | **7,875** (still rising) | 423 | 36k | 5.6k | 16 ms |
+
+Over the last 1,000 games at minute 30: 512: 62%, **1024: 14%**; best score
+17,076. That's already ~1.6× the best board-key design after 30k games, from
+1.7k games. No 2048 yet at 30 minutes. The table held 37k pattern rows, with
+no dropped writes. Each decision is ~80 single-row reads, and the Python client
+(~450 decisions/s) is the bottleneck, not ScyllaDB.
+
+The live run learns more slowly per game than the single-process simulator
+(7.9k vs ~13k average around 1.7k games). The likely cause is the averaging
+across 6 writers: a pattern only one worker touches (typical late in a game,
+where 2048s are made) gets 1/6 of the step. A per-pattern writer count, or a
+larger `ALPHA`, should close most of that gap.
 
 Laya itself (English checkpoint, `predict_batch`): ~27 ms for one state and
 ~9–10 ms per state in batches of 32–128 on MPS, so ~60–100 decisions/s. Its
