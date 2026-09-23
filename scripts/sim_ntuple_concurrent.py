@@ -6,6 +6,13 @@ every game reads weights that are up to one flush stale.
 
     python -m scripts.sim_ntuple_concurrent --games-at-once 64 --combine sum
     python -m scripts.sim_ntuple_concurrent --games-at-once 64 --combine mean
+    python -m scripts.sim_ntuple_concurrent --games-at-once 60 --writers 6 --divide procs
+
+With --writers W, games are split into W groups (worker processes), each
+averaging its own increments per pattern; --divide then scales each group's
+step: "procs" = 1/W (the runner today), "touched" = 1/(groups that touched the
+pattern this flush; needs global knowledge), "local" = 1/min(W, this group's
+touches; computable by a worker alone), "none" = 1.
 """
 import argparse
 import random
@@ -21,19 +28,22 @@ def main(a):
     rng = random.Random(0)
     feats = Features("4x4")
     cfg = PolicyConfig(alpha=a.alpha)
-    w, pend_sum, pend_n = {}, {}, Counter()
-    games = [[Game(seed=rng.random()), None] for _ in range(a.games_at_once)]
+    w = {}
+    W = a.writers
+    pend = [({}, Counter()) for _ in range(W)]     # per writer: sum, count
+    games = [[Game(seed=rng.random()), None, i % W] for i in range(a.games_at_once)]
     done, scores, tiles, t0, rnd = 0, [], Counter(), time.time(), 0
 
-    def add(inc):
+    def add(inc, grp):
+        ps, pn = pend[grp]
         for f, d in inc.items():
-            pend_sum[f] = pend_sum.get(f, 0) + d
-            pend_n[f] += 1
+            ps[f] = ps.get(f, 0) + d
+            pn[f] += 1
 
     while done < a.games:
         rnd += 1
         for slot in games:
-            g, prev = slot
+            g, prev, grp = slot
             best = None
             for m in MOVES:
                 after, gain = slide(g.board, m)
@@ -44,7 +54,7 @@ def main(a):
                         best = (gain + v, m, fs, v)
             if best is None:
                 if prev:
-                    add(td_increments(prev[0], prev[1], 0.0, feats.count, cfg))
+                    add(td_increments(prev[0], prev[1], 0.0, feats.count, cfg), grp)
                 scores.append(g.score)
                 tiles[g.max_tile()] += 1
                 done += 1
@@ -60,15 +70,22 @@ def main(a):
                 continue
             total, m, fs, v = best
             if prev:
-                add(td_increments(prev[0], prev[1], total, feats.count, cfg))
+                add(td_increments(prev[0], prev[1], total, feats.count, cfg), grp)
             g.play(m)
             slot[1] = (fs, v)
         if rnd % a.flush == 0:
-            for f, d in pend_sum.items():
-                step = d if a.combine == "sum" else round(d / pend_n[f])
-                w[f] = w.get(f, 0) + step
-            pend_sum.clear()
-            pend_n.clear()
+            touched = Counter(f for _, pn in pend for f in pn)
+            for ps, pn in pend:
+                for f, d in ps.items():
+                    if a.combine == "sum":
+                        step = d
+                    else:
+                        div = {"procs": W, "none": 1, "touched": touched[f],
+                               "local": min(W, pn[f])}[a.divide]
+                        step = round(d / (pn[f] * div))
+                    w[f] = w.get(f, 0) + step
+                ps.clear()
+                pn.clear()
 
 
 if __name__ == "__main__":
@@ -77,6 +94,8 @@ if __name__ == "__main__":
     ap.add_argument("--flush", type=int, default=1, help="apply increments every N rounds")
     ap.add_argument("--combine", default="mean", choices=["sum", "mean"])
     ap.add_argument("--alpha", type=float, default=0.1)
+    ap.add_argument("--writers", type=int, default=1)
+    ap.add_argument("--divide", default="procs", choices=["procs", "none", "touched", "local"])
     ap.add_argument("--games", type=int, default=6000)
     ap.add_argument("--every", type=int, default=1000)
     main(ap.parse_args())

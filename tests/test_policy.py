@@ -93,3 +93,11 @@ def test_random_decider_legal():
     d = RandomDecider()
     m, conf, probs = asyncio.run(d.decide([0] * 16, ["L", "R"]))
     assert m in ("L", "R")
+
+
+def test_flush_steps_average_and_split_by_local_touches():
+    from loop.memory import flush_steps
+    batch = {(0, 1): [600, 1],      # touched once: likely rare, full averaged step
+             (0, 2): [1200, 3],     # 3 touches: average 400, split across 3 writers
+             (0, 3): [8000, 20]}    # popular: average 400, split across all 6 writers
+    assert flush_steps(batch, 6) == {(0, 1): 600, (0, 2): 133, (0, 3): 67}

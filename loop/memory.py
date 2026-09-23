@@ -4,10 +4,11 @@ One single-row partition per (tuple, pattern), holding round(weight * SCALE).
 Every turn reads the weights of all patterns on the candidate boards; learning
 adds increments. Increments are collected locally and flushed every FLUSH_MS as
 one UPDATE per pattern carrying the *average* of that pattern's increments,
-divided by the number of worker processes. Summing them instead diverges:
-concurrent games read the same stale weight and all push the same correction,
-multiplying the step size by the number of games sharing a pattern
-(scripts/sim_ntuple_concurrent.py reproduces both).
+scaled down by an estimate of how many workers are pushing the same pattern
+(see flush_steps). Summing them instead diverges: concurrent games read the
+same stale weight and all push the same correction, multiplying the step size
+by the number of games sharing a pattern. scripts/sim_ntuple_concurrent.py
+reproduces all of this.
 
 Prepared statements only, async execution bridged into asyncio. Counter
 updates are not idempotent, so failed writes are logged and dropped, never
@@ -97,6 +98,21 @@ def _done(fut, on_latency, dt, rows, exc, timer):
         fut.set_exception(exc)
 
 
+def flush_steps(batch, writers):
+    """One counter increment per pattern from {pattern: [sum of increments, count]}.
+
+    Each pattern gets the average of its increments, divided by min(writers, count):
+    a pattern this worker's games touched many times is likely popular everywhere,
+    so every worker is pushing it and the step is split across all of them; a
+    pattern touched once is likely rare (late-game boards, where the big tiles
+    are made) and keeps its full step. Dividing by `writers` for every pattern
+    starved the rare ones: 10.6k vs 17.6k average score at 3k simulated games,
+    close to dividing by the true number of writers (18.6k), which a worker
+    can't know.
+    """
+    return {f: round(total / (n * min(writers, n))) for f, (total, n) in batch.items()}
+
+
 class Memory:
     lost_callbacks = 0
 
@@ -168,9 +184,7 @@ class Memory:
         while True:
             await asyncio.sleep(self.flush_interval)
             batch, self._pending = self._pending, {}
-            k = self.writers
-            steps = ((f, round(total / (n * k))) for f, (total, n) in batch.items())
-            writes = [self._write(f, d) for f, d in steps if d]
+            writes = [self._write(f, d) for f, d in flush_steps(batch, self.writers).items() if d]
             if writes:
                 await asyncio.gather(*writes)
 

@@ -92,8 +92,21 @@ so many of them compute nearly the same correction for the same popular
 pattern. If those corrections were **summed**, the step size would be
 multiplied by the number of games sharing a pattern, and learning diverges (it
 did: the first live run overflowed 64-bit counters). Each worker therefore
-writes the **average** correction per pattern, divided by the number of worker
-processes. `scripts/sim_ntuple_concurrent.py` reproduces both behaviours.
+writes the **average** correction per pattern. It then divides that by
+min(workers, how many of its own games touched the pattern this flush).
+Popular patterns, which every worker is pushing, get split across all of them;
+rare late-game patterns, usually touched by one worker only, keep their full
+step. `scripts/sim_ntuple_concurrent.py` reproduces all of this. At 3,000
+simulated games, with 60 games on 6 writers:
+
+| increments per pattern | avg score | 1024 / 2048 |
+|---|---|---|
+| summed (no division) | 1,322 | diverged |
+| averaged, ÷ number of workers | 10,627 | 38% / 1% |
+| averaged, ÷ workers, α × 3 | 14,697 | 56% / 12% |
+| averaged, ÷ workers, α × 6 | 3,303 | unstable |
+| **averaged, ÷ min(workers, local touches) (runner)** | **17,612** | 56% / **24%** |
+| averaged, ÷ workers that actually touched it (needs global knowledge) | 18,591 | 51% / 27% |
 
 ### How we got here
 
@@ -145,11 +158,12 @@ Over the last 1,000 games at minute 30: 512: 62%, **1024: 14%**; best score
 no dropped writes. Each decision is ~80 single-row reads, and the Python client
 (~450 decisions/s) is the bottleneck, not ScyllaDB.
 
-The live run learns more slowly per game than the single-process simulator
-(7.9k vs ~13k average around 1.7k games). The likely cause is the averaging
-across 6 writers: a pattern only one worker touches (typical late in a game,
-where 2048s are made) gets 1/6 of the step. A per-pattern writer count, or a
-larger `ALPHA`, should close most of that gap.
+This run divided every step by the number of workers. That starved the rare
+late-game patterns and learned more slowly per game than the single-process
+simulator (7.9k vs ~13k average around 1.7k games). The simulator reproduces
+it (8.2k at 1.5k games). The runner now divides by min(workers, local touches)
+instead, which simulated ~65% higher at 3k games (see *Why patterns, and why
+TD*). It hasn't been re-measured live yet.
 
 Laya itself (English checkpoint, `predict_batch`): ~27 ms for one state and
 ~9–10 ms per state in batches of 32–128 on MPS, so ~60–100 decisions/s. Its
