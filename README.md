@@ -86,6 +86,26 @@ games, and even a small P bonus hurt (4.5k / 44%), vs 4.9k / 51% for plain
 average points. A reached/not-reached bit is a much noisier signal than points,
 and points already reflect how the branch ends: big tiles come from many merges.
 
+### Next step: n-tuple patterns (prototype, `scripts/sim_ntuple.py`)
+
+The coarse board key is now the limit. The standard 2048 approach scores a board
+as the sum of learned values of small cell patterns (4 tuples × 8 symmetries),
+trained with TD(0). Every update is an addition, so the weights fit ScyllaDB
+counters (value × 1000; `--int-scale 1000` learns as well as floats):
+
+| memory | games | avg score | 1024 / 2048 / 4096 | distinct rows | lookups per turn |
+|---|---|---|---|---|---|
+| coarse afterstate key (runner today) | 30,000 | 4,905 | 4.6% / 0% / 0% | 24k | 2–4 |
+| n-tuple, mean future points per pattern | 5,000 | 3,870 | 1.3% / 0% / 0% | 1.3M | ~99 |
+| n-tuple TD, 4× 6-cell, integer weights | 7,000 | 18,980 (rising) | 56% / 27% / 0.6% | 1.9M | ~102 |
+| **n-tuple TD, 4× 4-cell** | 12,000 | **23,683** (flat) | 37% / **45%** / **4.8%** | 87k | ~88 |
+
+Averaging per pattern doesn't work: the patterns only mean something in sum,
+which is exactly what TD corrects. The cost is ~25× more (tiny, single-row)
+reads per decision, and ~32 counter increments per move instead of one per
+board at game end. Because counter increments add, workers can sum their
+deltas locally for ~100 ms and flush one increment per pattern.
+
 ## Measured
 
 A live run from an empty table on a shared laptop (Apple M-series, 12 cores;
