@@ -424,6 +424,33 @@ on uncertain boards, memory's ranking is much better, so handing those
 decisions to Laya costs ~27% of the score. In this demo Laya's roles are the
 cold start and learning from memory (distillation), not overriding memory.
 
+### High scores: train a teacher offline, warm-start ScyllaDB
+
+`worker-rs/src/bin/train.rs` trains the same pattern memory offline on all cores
+(TD(0), ~2.4M moves/s on 6 laptop cores) and evaluates it with k-ply expectimax:
+
+| 4 × 6-cell patterns, same seeds | games | avg score | median | 8192 | 16384 |
+|---|---|---|---|---|---|
+| 200k training games, 1-ply | 200 | 93,206 | 80,488 | 38.5% | 0% |
+| 200k training games, 3-ply | 60 | 178,020 | 173,212 | 91.7% | 18.3% |
+| 1.2M training games (~35 min), 2-ply | 200 | 192,447 | 173,176 | 92.5% | 29.0% |
+| **1.2M training games, 3-ply** | 60 | **231,807** | 177,420 | **100%** | **45.0%** |
+
+Per-stage weights (separate weights once a 2048, 4096… exists) were worse at 200k games
+(60k vs 89k average at 1-ply); they may pay off with much longer training.
+
+```bash
+worker-rs/target/release/train train --tuples 4x6 --games 1000000 --save-every 100000 --out models/teacher.bin
+worker-rs/target/release/train eval --weights models/teacher.bin --depth 3 --games 60
+worker-rs/target/release/train import --weights models/teacher.bin      # TRUNCATE + 19.7M counters, ~5 min
+MEMORY=ntuple TUPLES=4x6 SEARCH_DEPTH=2 ./run.sh                         # live, warm-started, keeps learning
+```
+
+Live on the laptop after the import (2-ply, 12 games): the first 7 games averaged
+210,591, three reached 16384, best score 310,488. That's ~500 decisions/s, with each
+decision's patterns read through the worker's 1 s cache (~120–140k reads/s + ~10k
+counter writes/s, ScyllaDB read p99 ~35–40 ms on the laptop).
+
 ### Laya the Tetris way, and as a "think harder" switch
 
 The Laya Tetris head (huggingface.co/leehack/laya-tetris-head) describes each candidate
