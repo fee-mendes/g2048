@@ -79,6 +79,11 @@ no decision is waiting. The production override therefore defaults to
 and ScyllaDB plus the Rust worker set the pace. Set `MEMORY=positions` to see
 the whole-board design, at CPU-Laya speed.
 
+To start from the fine-tuned Laya, copy its fp16 checkpoint to the host's
+`models/` (mounted into the runner) and set `LAYA_MODEL=models/laya-2048-fp16`.
+It's 807 MB and plays the same as the 1.6 GB fp32 one (60 games: 2,687 vs 2,666).
+Skip `.venv` and `worker-rs/target` (macOS builds; the image rebuilds both).
+
 Sizing knobs:
 
 | | variable | i8g.4xlarge default |
@@ -369,7 +374,7 @@ doesn't know, not to replace memory. To use it in the runner:
 ```bash
 .venv/bin/python -m scripts.sim_ntuple --games 8000 --save models/teacher_4x4.pkl   # or: scripts.distill export
 .venv/bin/python -m scripts.distill dataset --stride 10
-.venv/bin/python -m scripts.distill train --epochs 2          # writes models/laya-2048 (1.6 GB)
+.venv/bin/python -m scripts.distill train --epochs 2          # writes models/laya-2048 (fp16, ~800 MB)
 .venv/bin/python -m scripts.laya_bench --model models/laya-2048 --variants random,greedy,teacher,laya_spec
 ```
 
