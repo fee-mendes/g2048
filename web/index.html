@@ -255,14 +255,13 @@ function barChart(id, labels, values, { color = C.memory, yFmt = fmtK, yMax = nu
 
 // ---------- page ----------
 function s_laya(st) {
-  const t = st.laya_train || {};
-  if (!t.event) return null;
-  const pct = x => x == null ? '–' : (x * 100).toFixed(1) + '%';
-  const label = `Laya training` + (t.round ? ` · round ${t.round}` : '');
-  if (t.event === 'waiting') return kpi(label, 'waiting', `${fmtK(t.examples || 0)} / ${fmtK(t.need)} boards with 2+ recorded moves`, C.laya);
-  if (t.event === 'starting') return kpi(label, 'starting', 'loading Laya for training', C.laya);
-  if (t.event === 'training') return kpi(label, 'training', `${fmtK(t.examples)} boards · agreement ${pct(t.before)} before`, C.laya);
-  return kpi(label, pct(t.after), `agreement with best recorded move (was ${pct(t.before)}) · ${fmtK(t.examples)} boards`, C.laya);
+  const t = st.laya_train;
+  if (!t) return null;
+  const pct = x => x == null ? '–' : (x * 100).toFixed(0) + '%';
+  if (t.event === 'waiting') return kpi('Laya learning', 'waiting', `${fmtK(t.examples || 0)} / ${fmtK(t.need)} recorded moves`, C.laya);
+  return kpi(`Laya learning · ${fmtK(t.steps || 0)} steps`,
+    `${pct(t.pos)} / ${pct(t.neg)}`,
+    `picks good / avoids bad moves (was ${pct(t.pos0)} / ${pct(t.neg0)}) · ${fmtK(t.examples)} examples`, C.laya);
 }
 function kpi(label, value, sub, color) {
   return `<div class="kpi"><div class="l">${label}</div><div class="v" style="${color ? 'color:' + color : ''}">${value}</div><div class="s">${sub || '&nbsp;'}</div></div>`;

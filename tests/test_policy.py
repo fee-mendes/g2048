@@ -114,3 +114,18 @@ def test_position_encoding_round_trip_and_symmetry():
     key, _ = position_key(g.board)
     for s in range(8):
         assert position_key(transform(g.board, s))[0] == key
+
+
+def test_laya_live_examples_compare_with_stage_average():
+    from engine.positions import encode
+    from loop.laya_live import build_examples, stage
+    early = [1, 1] + [0] * 14                        # tile sum 4 -> stage 2
+    late = [11, 10] + [0] * 14                       # tile sum 3072 -> stage 11
+    assert stage(early) == 2 and stage(late) == 11
+    rows = [(encode(early), 0, 2, 2000),             # up: avg 1000
+            (encode(early), 1, 2, 200),              # right: avg 100 (stage avg 550) -> avoid
+            (encode(late), 3, 1, 50)]                # the only late row: equals its average -> prefer
+    ex = {(tuple(c), m): s for c, m, s in build_examples(rows)}
+    assert ex[(tuple(early), "U")] == 1
+    assert ex[(tuple(early), "R")] == -1
+    assert ex[(tuple(late), "L")] == 1

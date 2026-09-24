@@ -46,7 +46,7 @@ class Main:
             kind = "rust" if RUST_WORKER.exists() else "python"
         self.worker_kind = kind
         # MEMORY=positions (default): whole-board positions, Laya for unrecorded boards and kept
-        # learning by loop/laya_trainer.py. MEMORY=ntuple: pattern weights (Rust or Python worker).
+        # learning in-process (loop/laya_live.py). MEMORY=ntuple: pattern weights (Rust or Python worker).
         self.memory_mode = os.environ.get("MEMORY", "positions")
         if self.memory_mode == "positions" and kind != "rust":
             raise SystemExit("MEMORY=positions needs the Rust worker: build it with "
@@ -58,7 +58,6 @@ class Main:
         # positions: Laya decides most moves, so enough games to fill its batches (LAYA_BATCH=64).
         default_games = 64 if self.memory_mode == "positions" else 12 if self.worker_kind == "rust" else 60
         self.target_games = env("CONCURRENT_GAMES", default_games, int)
-        self.laya_train = {}             # latest report from loop/laya_trainer.py
         self.n_spotlight = env("SPOTLIGHT_GAMES", 6, int)
         self.spot_delay_ms = env("SPOTLIGHT_DELAY_MS", 25, int)
         self.agg = Aggregator()
@@ -169,7 +168,8 @@ class Main:
                 "epsilon": env("EPSILON", 0.0, float), "concurrency": self.target_games,
                 "procs": self.n_procs, "workers": len(self.workers), "paused": self.paused,
                 "worker_kind": self.worker_kind, "spot_delay_ms": self.spot_delay_ms,
-                "memory_mode": self.memory_mode, "laya_train": self.laya_train,
+                "memory_mode": self.memory_mode,
+                "laya_train": getattr(getattr(self.decider, "live", None), "status", None),
                 # The Rust worker defaults to 2-ply search with a 1 s weight cache; Python is 1-ply.
                 "search_depth": env("SEARCH_DEPTH", 2, int) if self.worker_kind == "rust" else 1,
                 "weight_ttl_ms": env("WEIGHT_TTL_MS", 1000, int) if self.worker_kind == "rust" else 0,
@@ -275,28 +275,12 @@ class Main:
             self.clients.discard(ws)
         return ws
 
-    async def h_laya(self, request):
-        """Progress from loop/laya_trainer.py; a checkpoint event hot-swaps the decider."""
-        ev = await request.json()
-        self.laya_train = {**self.laya_train, **ev, "at": time.time()}
-        if ev.get("event") == "checkpoint" and hasattr(self.decider, "reload"):
-            try:
-                await self.decider.reload(ev["path"])
-                log.info("Laya round %s loaded: held-out agreement %.1f%% -> %.1f%%",
-                         ev.get("round"), 100 * ev.get("before", 0), 100 * ev.get("after", 0))
-            except Exception as e:
-                log.warning("could not load Laya checkpoint %s: %s", ev.get("path"), e)
-        await self.broadcast({"type": "status", "status": self.status()})
-        return web.json_response({"ok": True})
-
-    def start_trainer(self):
-        """LAYA_TRAIN=1 (default in positions mode with the Laya decider): keep Laya learning."""
+    def start_training(self):
+        """LAYA_TRAIN=1 (default in positions mode with the Laya decider): Laya keeps
+        learning from g2048.positions, in-process (loop/laya_live.py)."""
         default = "1" if self.memory_mode == "positions" and self.decider.name == "laya" else "0"
-        if os.environ.get("LAYA_TRAIN", default) != "1":
-            return
-        self.procs.append(subprocess.Popen([sys.executable, "-m", "loop.laya_trainer"], cwd=ROOT,
-                                           env=dict(os.environ)))
-        self.laya_train = {"event": "starting"}
+        if os.environ.get("LAYA_TRAIN", default) == "1":
+            self.decider.enable_training(self.memory.session)
 
     async def h_metrics(self, request):
         return web.Response(body=generate_latest(), headers={"Content-Type": CONTENT_TYPE_LATEST})
@@ -310,7 +294,6 @@ class Main:
         app.router.add_get("/", self.h_index)
         app.router.add_get("/ws", self.h_ws)
         app.router.add_get("/metrics", self.h_metrics)
-        app.router.add_post("/api/laya", self.h_laya)
         runner = web.AppRunner(app, access_log=None)
         await runner.setup()
         port = env("PORT", 8048, int)
@@ -322,7 +305,7 @@ class Main:
         log.info("decider %s; %s memory; %d %s worker process(es), %d games", self.decider.status,
                  self.memory_mode, self.n_procs, self.worker_kind, self.target_games)
         self.distribute()
-        self.start_trainer()
+        self.start_training()
         await asyncio.Event().wait()
 
     def shutdown(self):

@@ -47,7 +47,45 @@ SCYLLA_USER=scylla SCYLLA_PASSWORD=... SCYLLA_DC=AWS_US_EAST_1 SCYLLA_RF=3 ./run
 **Fresh demo:** press *Reset memory* in the dashboard, or run `.venv/bin/python -m scripts.reset`
 (truncates `g2048.ntuple`, using the same environment variables).
 
-## What happens every turn
+## Memory modes
+
+`MEMORY=positions` (default) stores **whole boards**:
+
+```sql
+CREATE TABLE g2048.positions (
+  board  bigint,    -- the canonical board, 4 bits per cell (engine/positions.py)
+  move   tinyint,   -- 0 = up, 1 = right, 2 = down, 3 = left
+  plays  counter,   -- times this move was played from this board
+  score  counter,   -- points scored from this move to the end of the game, summed
+  PRIMARY KEY (board, move)
+);
+```
+
+Each turn reads the board's partition and plays the move with the best
+recorded average outcome. When the board has never been recorded, Laya
+decides. With EPSILON (5%), a recorded board lets Laya try one of its
+unrecorded moves. At game end, every (board, move) played gets its outcome.
+
+Laya keeps learning from this table while it plays (`loop/laya_live.py`,
+in-process, on the same model, with the GPU used in turns: decisions first,
+training steps when none are waiting, only the top 4 encoder layers + head
+trained). Every recorded move becomes an example: better than the average for
+its stage of the game (log2 of the tile sum) → "prefer this move here", worse →
+"avoid this move here". The dashboard's *Laya learning* card shows how often
+Laya picks the good moves and avoids the bad ones, on held-out boards, against
+where it started.
+
+What to expect: exact boards rarely repeat (random tile spawns), so Laya makes
+most decisions and memory's hits are mostly opening boards. In a first live
+run, 0.3% of decisions came from memory after 4 minutes. Early on, the
+examples are mostly Laya's own moves, so the useful signal is "avoid": moves
+that were followed by worse-than-usual outcomes. Laya improves only as fast as
+that noisy signal allows, so play quality tracks Laya's.
+
+`MEMORY=ntuple` stores **pattern weights** (below). Every decision is served by
+memory and play is much stronger; Laya only makes the opening moves.
+
+## What happens every turn (MEMORY=ntuple)
 
 ```
 for each legal move m:   after_m, gain_m = slide(board, m)             deterministic, no random tile
@@ -342,9 +380,13 @@ model when memory is new) and the ScyllaDB schema don't change.
 | `SCYLLA_RF` | `1` | replication factor used when creating the keyspace |
 | `SCYLLA_CL` | `LOCAL_ONE` | consistency level for reads and counter writes |
 | `SCYLLA_METRICS_URL` | `http://<host>:9180/metrics` for a single local host | server-side latency source for the dashboard |
-| `CONCURRENT_GAMES` | `12` (Rust), `60` (Python) | total games, split across worker processes |
+| `CONCURRENT_GAMES` | `64` (positions), `12` (ntuple, Rust), `60` (Python) | total games, split across worker processes |
 | `RUNNER_PROCS` | `1` (Rust), `cpu_count/2` max 8 (Python) | game worker processes |
-| `WORKER` | `rust` if built, else `python` | game worker implementation |
+| `MEMORY` | `positions` | `positions` (whole boards + Laya, Laya keeps learning) or `ntuple` (pattern weights) |
+| `LAYA_TRAIN` | `1` in positions mode | keep training Laya from `g2048.positions` while it plays |
+| `LAYA_TRAIN_LAYERS` / `LAYA_TRAIN_LR` / `LAYA_TRAIN_BATCH` | `4` / `2e-5` / `32` | trained top encoder layers (+ head), learning rate, batch size |
+| `LAYA_TRAIN_ROWS` / `LAYA_TRAIN_REFRESH_S` / `LAYA_TRAIN_MIN` | `100000` / `60` / `1000` | rows sampled per refresh, refresh interval, examples needed to start |
+| `WORKER` | `rust` if built, else `python` | game worker implementation (positions needs `rust`) |
 | `SEARCH_DEPTH` | `2` (Rust), `1` (Python) | 1 = greedy on pattern values, 2 = expectimax over tile spawns and replies |
 | `WEIGHT_TTL_MS` | `1000` (Rust) | per-worker weight cache lifetime; `0` reads every pattern from ScyllaDB each decision |
 | `TUPLES` | `4x4` | pattern set: `4x4` (4-cell shapes) or `4x6` (6-cell, stronger eventually, 20× more rows) |
@@ -352,7 +394,7 @@ model when memory is new) and the ScyllaDB schema don't change.
 | `WEIGHT_SCALE` | `1000` | weights are stored as round(weight × scale) |
 | `FLUSH_MS` | `100` | how often each worker writes its averaged increments |
 | `MIN_COVERAGE` | `0.5` | below this share of known patterns, ask Laya |
-| `EPSILON` | `0` | random-move rate |
+| `EPSILON` | `0.05` (positions), `0` (ntuple) | positions: chance Laya tries an unrecorded move on a known board; ntuple: random-move rate |
 | `DECIDER` | `laya` | `laya` or `random` (no model) |
 | `LAYA_MODEL` | `convaiinnovations/laya` | hub id or local checkpoint folder (e.g. `models/laya-2048` from `scripts/distill.py`) |
 | `LAYA_DEVICE` | auto | `cuda`, `mps` or `cpu` |
@@ -364,9 +406,11 @@ model when memory is new) and the ScyllaDB schema don't change.
 ## Layout
 
 ```
-engine/      game2048.py (rules), ntuple.py (pattern features), canonical.py (8 symmetries; Laya's cache key)
+engine/      game2048.py (rules), positions.py (whole-board keys), ntuple.py (pattern features),
+             canonical.py (8 symmetries)
 worker-rs/   the Rust game worker (default): game, ntuple, policy, search, memory (ScyllaDB + cache), worker (IPC)
-loop/        runner.py (main: web + Laya + metrics), decider.py, metrics.py; worker.py, policy.py,
+loop/        runner.py (main: web + Laya + metrics), decider.py, laya_live.py + laya_train.py (Laya learning),
+             metrics.py; worker.py, policy.py,
              memory.py (the Python reference worker)
 web/         index.html: live dashboard, no external dependencies
 schema/      schema.cql (the runner also applies it)

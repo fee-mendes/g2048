@@ -80,6 +80,7 @@ class LayaDecider:
         self.agent = None
         self.status = "loading"
         self.cache_hits = 0
+        self.live = None                 # LiveTrainer when Laya keeps learning (positions mode)
         self._seq = 0
 
     async def start(self):
@@ -146,8 +147,31 @@ class LayaDecider:
     def reset(self):
         self.cache.clear()
 
+    def enable_training(self, session):
+        """Keep Laya learning from g2048.positions, in-process (loop/laya_live.py)."""
+        asyncio.get_running_loop().create_task(self._training(session))
+
+    async def _training(self, session):
+        from loop.laya_live import LiveTrainer
+        await self._ready()
+        loop = asyncio.get_running_loop()
+        # Set up on the inference thread (it touches the model).
+        self.live = await loop.run_in_executor(self.pool, lambda: LiveTrainer(self, session))
+        refresh_every = float(os.environ.get("LAYA_TRAIN_REFRESH_S", "60"))
+        next_refresh = 0.0
+        while True:
+            if loop.time() >= next_refresh:
+                await loop.run_in_executor(None, self.live.refresh)  # ScyllaDB + tokenizing
+                if self.live.items and "pos0" not in self.live.status:
+                    await loop.run_in_executor(self.pool, lambda: self.live.evaluate(initial=True))
+                next_refresh = loop.time() + (refresh_every if self.live.items else 15)
+            if not self.live.items or not self.queue.empty():
+                await asyncio.sleep(0.05)  # decisions first
+                continue
+            await loop.run_in_executor(self.pool, self.live.step)
+
     async def reload(self, path):
-        """Hot-swap to a new checkpoint (from loop/laya_trainer.py). Loads on the inference
+        """Hot-swap to another checkpoint (e.g. from scripts/distill.py). Loads on the inference
         thread, so in-flight batches finish on the old model first; cached answers are dropped."""
         import laya
         loop = asyncio.get_running_loop()
