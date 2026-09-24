@@ -100,6 +100,17 @@ for case in out["search"]:
         after, gain = slide(case["board"], m)
         case["values"][m] = gain + sb.chance(after, 1, set())
 out["search_weights"] = [[t, p, w] for (t, p), w in sorted(_T.w.items())]
+# 3-ply values for a few sparse boards (Python is slow at depth 3), same weights
+# (features not in search_weights weigh 0 on both sides).
+out["search3"] = []
+for case in out["search"]:
+    if sum(1 for e in case["board"] if e == 0) <= 5 and len(out["search3"]) < 4:
+        vals = {}
+        for m in MOVES:
+            after, gain = slide(case["board"], m)
+            if after != case["board"]:
+                vals[m] = gain + sb.chance(after, 2, set())
+        out["search3"].append({"board": case["board"], "values": vals})
 for s in [0, 1e-6, 1e-5, 1.2e-5, 5e-4, 1e-3, 0.0123, 0.5, 3.0, 100.0]:
     out["lat"].append([s, lat_index(s)])
 print(json.dumps(out))

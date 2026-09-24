@@ -1,7 +1,8 @@
 //! Offline teacher for the 2048 pattern memory: TD(0) on afterstates, many games in
 //! parallel (Hogwild: all threads update one shared weight table), no ScyllaDB.
 //!
-//!   cargo run --release --bin train -- train --tuples 4x6 --stages 4 --games 200000 --out models/teacher.bin
+//!   cargo run --release --bin train -- train --tuples 4x6 --games 200000 --out models/teacher.bin
+//!   ... train --init models/teacher.bin --games 2000000 --save-every 100000 --out models/teacher.bin   (resume)
 //!   cargo run --release --bin train -- eval  --weights models/teacher.bin --depth 3 --games 200
 //!
 //! Weights: dense f32 tables, one per (stage, tuple), indexed by the pattern (4 bits per
@@ -209,7 +210,14 @@ fn report(label: &str, scores: &mut Vec<u64>, tiles: &[u64], secs: f64, moves: u
 }
 
 fn train(args: &[String]) {
-    let net = Arc::new(Net::new(&arg(args, "--tuples", "4x6"), arg(args, "--stages", "4").parse().unwrap()));
+    let init = arg(args, "--init", "");
+    let net = Arc::new(if init.is_empty() {
+        Net::new(&arg(args, "--tuples", "4x6"), arg(args, "--stages", "1").parse().unwrap())
+    } else {
+        eprintln!("resuming from {init}");
+        Net::load(&init).unwrap()
+    });
+    let save_every: u64 = arg(args, "--save-every", "0").parse().unwrap();
     let games: u64 = arg(args, "--games", "100000").parse().unwrap();
     let threads: usize = arg(args, "--threads", &std::thread::available_parallelism().unwrap().get().to_string()).parse().unwrap();
     let alpha: f32 = arg(args, "--alpha", "0.1").parse().unwrap();
@@ -226,8 +234,9 @@ fn train(args: &[String]) {
     let handles: Vec<_> = (0..threads)
         .map(|tid| {
             let (net, done, moves, window) = (net.clone(), done.clone(), moves.clone(), window.clone());
+            let out = out.clone();
             std::thread::spawn(move || {
-                let mut rng = SmallRng::seed_from_u64(tid as u64 * 7919 + 1);
+                let mut rng = SmallRng::seed_from_u64(tid as u64 * 7919 + 1 + std::process::id() as u64);
                 let mut buf = Vec::with_capacity(64);
                 loop {
                     let gi = done.fetch_add(1, Ordering::Relaxed);
@@ -266,6 +275,10 @@ fn train(args: &[String]) {
                         let (mut s, t) = std::mem::take(&mut *w);
                         drop(w);
                         report(&format!("[{:>9}]", gi + 1), &mut s, &t, t0.elapsed().as_secs_f64(), moves.load(Ordering::Relaxed));
+                    }
+                    if save_every > 0 && (gi + 1) % save_every == 0 {
+                        net.save(&out).unwrap(); // checkpoint: the run can be stopped any time
+                        eprintln!("checkpoint {} games -> {out}", gi + 1);
                     }
                 }
             })
@@ -391,12 +404,95 @@ fn dump_laya(args: &[String]) {
     eprintln!("wrote {written} boards from {games} teacher games (depth {depth}) to {out}");
 }
 
+/// Boards from 2-ply teacher games with, per legal move, its facts, its 1-ply value and its
+/// 3-ply value: what trusting the fast 1-ply move would cost here ("regret", in 3-ply value).
+/// Data for deciding when to escalate from 1-ply to deeper search (JSON lines).
+fn dump_escalate(args: &[String]) {
+    let net = Net::load(&arg(args, "--weights", "models/teacher.bin")).unwrap();
+    let boards: usize = arg(args, "--boards", "20000").parse().unwrap();
+    let stride: u64 = arg(args, "--stride", "60").parse().unwrap();
+    let deep: u32 = arg(args, "--deep", "3").parse().unwrap();
+    let out = arg(args, "--out", "models/escalate.jsonl");
+    let mut f = std::io::BufWriter::new(std::fs::File::create(&out).unwrap());
+    let mut rng = SmallRng::seed_from_u64(7);
+    let mut buf = Vec::with_capacity(64);
+    let (mut written, mut games) = (0usize, 0u64);
+    let t0 = Instant::now();
+    while written < boards {
+        let mut g = Game::new(rng.gen());
+        games += 1;
+        let mut n = 0u64;
+        while let Some(m2) = search(&net, &g.board, 2, &mut buf) {
+            if n % stride == 0 && written < boards {
+                let mut opts = Vec::new();
+                for m in 0..4 {
+                    let (after, gain) = slide(&g.board, m);
+                    if after != g.board {
+                        let v1 = gain as f32 + net.value(&after, &mut buf);
+                        let vd = gain as f32 + chance(&net, &after, deep - 1, &mut buf);
+                        let name = ["U", "D", "L", "R"][m];
+                        opts.push(serde_json::json!({"move": name, "v1": v1, "vdeep": vd, "facts": facts(&after, gain)}));
+                    }
+                }
+                if opts.len() > 1 {
+                    writeln!(f, "{}", serde_json::json!({"board": g.board.to_vec(), "score": g.score, "options": opts})).unwrap();
+                    written += 1;
+                }
+            }
+            g.play(m2);
+            n += 1;
+        }
+    }
+    eprintln!("wrote {written} boards from {games} games in {:.0}s to {out}", t0.elapsed().as_secs_f64());
+}
+
+/// Warm-start the live memory: TRUNCATE g2048.ntuple, then write every trained weight as a
+/// counter (round(weight * WEIGHT_SCALE)), for TUPLES=<this net's tuples>. Uses the same
+/// SCYLLA_* environment as the worker. Single-stage nets only (the live worker has no stages).
+fn import(args: &[String]) {
+    use futures::stream::{self, StreamExt};
+    use scylla::value::Counter;
+    let net = Net::load(&arg(args, "--weights", "models/teacher.bin")).unwrap();
+    assert_eq!(net.stages, 1, "the live worker reads single-stage weights");
+    let scale: f64 = arg(args, "--scale", "1000").parse().unwrap();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let session = g2048_worker::memory::connect_session().await.unwrap();
+        session.query_unpaged("TRUNCATE g2048.ntuple", &[]).await.unwrap();
+        let q = session.prepare("UPDATE g2048.ntuple SET weight = weight + ? WHERE tuple = ? AND pattern = ?").await.unwrap();
+        let rows: Vec<(i8, i32, i64)> = (0..net.w.len())
+            .filter(|&i| net.touched[i].load(Ordering::Relaxed))
+            .map(|i| ((i / net.size) as i8, (i % net.size) as i32, (net.weight(i) as f64 * scale).round() as i64))
+            .filter(|r| r.2 != 0)
+            .collect();
+        eprintln!("importing {} weights ({} tuples) into g2048.ntuple", rows.len(), net.tuple_set);
+        let t0 = Instant::now();
+        let done = AtomicU64::new(0);
+        stream::iter(rows.iter())
+            .for_each_concurrent(256, |&(t, p, w)| {
+                let (q, session, done) = (&q, &session, &done);
+                async move {
+                    session.execute_unpaged(q, (Counter(w), t, p)).await.unwrap();
+                    let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+                    if n % 500_000 == 0 {
+                        eprintln!("{n} ({:.0}/s)", n as f64 / t0.elapsed().as_secs_f64());
+                    }
+                }
+            })
+            .await;
+        eprintln!("imported {} weights in {:.0}s; run the live system with TUPLES={}", rows.len(),
+                  t0.elapsed().as_secs_f64(), net.tuple_set);
+    });
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(|s| s.as_str()) {
         Some("train") => train(&args),
         Some("eval") => eval(&args),
         Some("dump-laya") => dump_laya(&args),
+        Some("dump-escalate") => dump_escalate(&args),
+        Some("import") => import(&args),
         _ => eprintln!("usage: train (train|eval) [--tuples 4x6] [--stages 4] [--games N] [--out|--weights path] [--depth k]"),
     }
 }

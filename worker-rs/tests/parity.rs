@@ -117,7 +117,8 @@ fn latency_buckets_match() {
 
 #[test]
 fn search_values_match() {
-    use g2048_worker::search::expand;
+    use g2048_worker::policy::value;
+    use g2048_worker::search::expectation;
     use std::collections::HashMap;
     let v = vectors();
     let weights: HashMap<(i8, i32), i64> = v["search_weights"]
@@ -133,7 +134,33 @@ fn search_values_match() {
         let b = board(&case["board"]);
         for (m, want) in case["values"].as_object().unwrap() {
             let (after, gain) = slide(&b, move_idx(m));
-            let got = gain as f64 + expand(&after, &f).expectation(&weights, 1000);
+            let got = gain as f64 + expectation(&after, 1, &mut |b| value(&f.of(b), &weights, 1000));
+            let want = want.as_f64().unwrap();
+            assert!((got - want).abs() < 1e-6 * want.abs().max(1.0), "{m} on {b:?}: {got} vs {want}");
+        }
+    }
+}
+
+#[test]
+fn search_three_ply_values_match() {
+    use g2048_worker::policy::value;
+    use g2048_worker::search::expectation;
+    use std::collections::HashMap;
+    let v = vectors();
+    let weights: HashMap<(i8, i32), i64> = v["search_weights"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| ((x[0].as_i64().unwrap() as i8, x[1].as_i64().unwrap() as i32), x[2].as_i64().unwrap()))
+        .collect();
+    let f = Features::new("4x4");
+    let cases = v["search3"].as_array().unwrap();
+    assert!(!cases.is_empty());
+    for case in cases {
+        let b = board(&case["board"]);
+        for (m, want) in case["values"].as_object().unwrap() {
+            let (after, gain) = slide(&b, move_idx(m));
+            let got = gain as f64 + expectation(&after, 2, &mut |x| value(&f.of(x), &weights, 1000));
             let want = want.as_f64().unwrap();
             assert!((got - want).abs() < 1e-6 * want.abs().max(1.0), "{m} on {b:?}: {got} vs {want}");
         }

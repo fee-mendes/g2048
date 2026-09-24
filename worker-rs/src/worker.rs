@@ -15,7 +15,7 @@ use crate::memory::Memory;
 use crate::positions::{position_key, Positions};
 use crate::ntuple::{Feature, Features};
 use crate::policy::{choose, coverage, td_increments, value, Config, Opt, Path};
-use crate::search::{expand, Expansion};
+use crate::search::{expectation, leaves, Memo};
 use crate::stats::{Latency, WorkerStats};
 use anyhow::{anyhow, Result};
 use rand::rngs::SmallRng;
@@ -145,23 +145,23 @@ impl Worker {
             if opts.is_empty() {
                 break;
             }
-            // 2-ply: also every tile spawn after each move and every reply to it.
-            let expansions: Vec<Expansion> = if self.depth >= 2 {
-                opts.iter().map(|(m, _, _)| expand(&slide(&g.board, *m).0, &self.features)).collect()
-            } else {
-                Vec::new()
-            };
+            // k-ply: every horizon afterstate below each move (spawns x replies, depth - 1 times).
+            let mut horizon: HashSet<crate::game::Board> = HashSet::new();
+            if self.depth >= 2 {
+                for (m, _, _) in &opts {
+                    leaves(&slide(&g.board, *m).0, self.depth - 1, &mut horizon);
+                }
+            }
             let distinct: Vec<Feature> = opts
                 .iter()
-                .flat_map(|(_, _, fs)| fs.iter())
-                .chain(expansions.iter().flat_map(|e| e.features()))
-                .copied()
+                .flat_map(|(_, _, fs)| fs.iter().copied())
+                .chain(horizon.iter().flat_map(|b| self.features.of(b)))
                 .collect::<HashSet<_>>()
                 .into_iter()
                 .collect();
             let weights = memory.read_weights(&distinct).await;
             // `options` hold the plain pattern values (what TD learns); `ranked` what the
-            // move is chosen on: the same with 1-ply, the expectimax value with 2-ply.
+            // move is chosen on: the same with 1-ply, the expectimax value with k-ply.
             let options: Vec<Opt> = opts
                 .iter()
                 .map(|(m, gain, fs)| Opt {
@@ -171,13 +171,16 @@ impl Worker {
                     coverage: coverage(fs, &weights),
                 })
                 .collect();
-            let ranked: Vec<Opt> = if expansions.is_empty() {
-                options.iter().map(|o| Opt { ..*o }).collect()
+            let ranked: Vec<Opt> = if self.depth < 2 {
+                options.clone()
             } else {
+                let mut memo = Memo::new(|b: &crate::game::Board| value(&self.features.of(b), &weights, self.cfg.scale));
                 options
                     .iter()
-                    .zip(&expansions)
-                    .map(|(o, e)| Opt { value: e.expectation(&weights, self.cfg.scale), ..*o })
+                    .map(|o| {
+                        let after = slide(&g.board, o.mv).0;
+                        Opt { value: expectation(&after, self.depth - 1, &mut |b| memo.get(b)), ..*o }
+                    })
                     .collect()
             };
             let (choice, mut path) = choose(&ranked, rng, &self.cfg);
@@ -418,7 +421,7 @@ pub async fn run(wid: u32, port: u16) -> Result<()> {
             scale: env("WEIGHT_SCALE", 1000),
         },
         features: Features::new(&std::env::var("TUPLES").unwrap_or_else(|_| "4x4".into())),
-        depth: env("SEARCH_DEPTH", 2u32).clamp(1, 2),
+        depth: env("SEARCH_DEPTH", 2u32).clamp(1, 4),
         n_spotlight: if wid == 0 { env("SPOTLIGHT_GAMES", 6) } else { 0 },
         spot_delay_ms: AtomicU64::new(env("SPOTLIGHT_DELAY_MS", 25u64)),
         memory,

@@ -424,6 +424,28 @@ on uncertain boards, memory's ranking is much better, so handing those
 decisions to Laya costs ~27% of the score. In this demo Laya's roles are the
 cold start and learning from memory (distillation), not overriding memory.
 
+### Laya the Tetris way, and as a "think harder" switch
+
+The Laya Tetris head (huggingface.co/leehack/laya-tetris-head) describes each candidate
+with engine-computed facts, trains only Laya's decision head on soft labels from a
+heuristic, and clears 48 lines vs the heuristic's 56. The same recipe for 2048
+(`scripts/laya_2048.py`: each move described by points, empty cells, merges,
+corner, orderliness, max tile; soft labels from the n-tuple + 2-ply teacher) reached
+51% agreement with the teacher's move (24% before). Playing alone it averaged
+**2,051** and never reached 1024, vs the teacher's 93k at 1-ply. In Tetris the teacher
+*is* a weighted sum of the facts in the text. In 2048 the teacher's strength lives in
+the exact tile layout (patterns + search), which no short description carries.
+
+As a switch deciding when to escalate from 1-ply to 3-ply search
+(`scripts/laya_escalate.py`), trained Laya avoided 15.8 / 31.3 / 42.2% of the regret
+at 10 / 20 / 30% escalation budgets, vs 15.2 / 36.1 / 50.3% for "fewest empty cells"
+and 78 / 94.5 / 99.9% for a perfect switch. Its loss settled at the entropy of the
+label balance, so it learned how often positions are risky, not which ones. A Laya call
+(10–25 ms) also costs more than the 1.4 ms 3-ply search it would gate.
+
+So in this demo Laya makes the opening moves and learns from memory. The scores come
+from the pattern memory and search.
+
 ## Other changes from the original spec
 
 | Spec | Problem | Here |
