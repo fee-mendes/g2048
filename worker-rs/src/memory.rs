@@ -4,6 +4,12 @@
 //! Writes: increments are collected per pattern and flushed every FLUSH_MS as one
 //! counter UPDATE per pattern carrying the averaged step (see policy::flush_step).
 //! Counter updates are not idempotent, so failed writes are counted and dropped.
+//!
+//! With WEIGHT_TTL_MS > 0 (needed for 2-ply search, ~600 patterns per decision),
+//! weights are cached per worker: a pattern missing or older than the TTL is re-read
+//! from ScyllaDB (all of a decision's misses concurrently), and flushed increments
+//! are applied to the cache too, so the worker always sees its own learning. The TTL
+//! bounds how stale *other* workers' updates can look.
 
 use crate::ntuple::Feature;
 use crate::policy::flush_step;
@@ -52,8 +58,13 @@ fn consistency(name: &str) -> Consistency {
     }
 }
 
+/// Cached weight of a pattern: None = no row in ScyllaDB yet.
+type CacheEntry = (Option<i64>, Instant);
+
 pub struct Memory {
     session: Session,
+    cache: Mutex<HashMap<Feature, CacheEntry>>,
+    ttl: Duration,
     q_read: PreparedStatement,
     q_write: PreparedStatement,
     pending: Mutex<HashMap<Feature, (i64, u32)>>,
@@ -92,6 +103,8 @@ impl Memory {
         q_write.set_is_idempotent(false);
         Ok(Memory {
             session,
+            cache: Mutex::new(HashMap::new()),
+            ttl: Duration::from_millis(env("WEIGHT_TTL_MS", "1000").parse().unwrap_or(1000)),
             q_read,
             q_write,
             pending: Mutex::new(HashMap::new()),
@@ -111,9 +124,43 @@ impl Memory {
     }
 
     /// {pattern: weight} for the rows that exist; failed reads count as missing.
+    /// Without a cache (WEIGHT_TTL_MS=0) every pattern is read from ScyllaDB.
     pub async fn read_weights(&self, features: &[Feature]) -> HashMap<Feature, i64> {
-        let res = join_all(features.iter().map(|&f| async move { (f, self.read(f).await) })).await;
-        res.into_iter().filter_map(|(f, r)| r.ok().flatten().map(|w| (f, w))).collect()
+        if self.ttl.is_zero() {
+            let res = join_all(features.iter().map(|&f| async move { (f, self.read(f).await) })).await;
+            return res.into_iter().filter_map(|(f, r)| r.ok().flatten().map(|w| (f, w))).collect();
+        }
+        let now = Instant::now();
+        let mut out = HashMap::with_capacity(features.len());
+        let mut misses = Vec::new();
+        {
+            let cache = self.cache.lock().unwrap();
+            for &f in features {
+                match cache.get(&f) {
+                    Some((w, at)) if now.duration_since(*at) < self.ttl => {
+                        if let Some(w) = w {
+                            out.insert(f, *w);
+                        }
+                    }
+                    _ => misses.push(f),
+                }
+            }
+        }
+        let res = join_all(misses.iter().map(|&f| async move { (f, self.read(f).await) })).await;
+        let mut cache = self.cache.lock().unwrap();
+        for (f, r) in res {
+            if let Ok(w) = r {
+                cache.insert(f, (w, now));
+                if let Some(w) = w {
+                    out.insert(f, w);
+                }
+            }
+        }
+        out
+    }
+
+    pub fn cache_len(&self) -> usize {
+        self.cache.lock().unwrap().len()
     }
 
     /// Queue counter increments for the next flush.
@@ -128,6 +175,7 @@ impl Memory {
 
     pub fn drop_pending(&self) {
         self.pending.lock().unwrap().clear();
+        self.cache.lock().unwrap().clear();
     }
 
     /// Every FLUSH_MS, write one averaged increment per pattern touched since the last flush.
@@ -136,11 +184,23 @@ impl Memory {
         loop {
             tokio::time::sleep(every).await;
             let batch = std::mem::take(&mut *self.pending.lock().unwrap());
-            let writes = batch.into_iter().filter_map(|(f, (total, n))| {
-                let step = flush_step(total, n, self.writers);
-                (step != 0).then_some((f, step))
-            });
-            join_all(writes.map(|(f, step)| self.write(f, step))).await;
+            let steps: Vec<(Feature, i64)> = batch
+                .into_iter()
+                .filter_map(|(f, (total, n))| {
+                    let step = flush_step(total, n, self.writers);
+                    (step != 0).then_some((f, step))
+                })
+                .collect();
+            if !self.ttl.is_zero() {
+                // Read-your-writes: apply our own steps to the cache right away.
+                let mut cache = self.cache.lock().unwrap();
+                for (f, step) in &steps {
+                    if let Some((w, _)) = cache.get_mut(f) {
+                        *w = Some(w.unwrap_or(0) + step);
+                    }
+                }
+            }
+            join_all(steps.into_iter().map(|(f, step)| self.write(f, step))).await;
         }
     }
 

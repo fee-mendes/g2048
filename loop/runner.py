@@ -153,6 +153,9 @@ class Main:
                 "epsilon": env("EPSILON", 0.0, float), "concurrency": self.target_games,
                 "procs": self.n_procs, "workers": len(self.workers), "paused": self.paused,
                 "worker_kind": self.worker_kind,
+                # The Rust worker defaults to 2-ply search with a 1 s weight cache; Python is 1-ply.
+                "search_depth": env("SEARCH_DEPTH", 2, int) if self.worker_kind == "rust" else 1,
+                "weight_ttl_ms": env("WEIGHT_TTL_MS", 1000, int) if self.worker_kind == "rust" else 0,
                 "workers_busy": sum(1 for h in self.health.values() if h["decisions"] > 0),
                 "health": self.health,
                 "laya_cache_hits": self.decider.cache_hits,

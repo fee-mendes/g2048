@@ -12,6 +12,7 @@ use crate::game::{slide, Game, MOVES};
 use crate::memory::Memory;
 use crate::ntuple::{Feature, Features};
 use crate::policy::{choose, coverage, td_increments, value, Config, Opt, Path};
+use crate::search::{expand, Expansion};
 use crate::stats::WorkerStats;
 use anyhow::{anyhow, Result};
 use rand::rngs::SmallRng;
@@ -40,6 +41,7 @@ pub struct Worker {
     wid: u32,
     cfg: Config,
     features: Features,
+    depth: u32,
     n_spotlight: usize,
     spot_delay: Duration,
     memory: Arc<Memory>,
@@ -130,9 +132,23 @@ impl Worker {
             if opts.is_empty() {
                 break;
             }
-            let distinct: Vec<Feature> =
-                opts.iter().flat_map(|(_, _, fs)| fs.iter().copied()).collect::<HashSet<_>>().into_iter().collect();
+            // 2-ply: also every tile spawn after each move and every reply to it.
+            let expansions: Vec<Expansion> = if self.depth >= 2 {
+                opts.iter().map(|(m, _, _)| expand(&slide(&g.board, *m).0, &self.features)).collect()
+            } else {
+                Vec::new()
+            };
+            let distinct: Vec<Feature> = opts
+                .iter()
+                .flat_map(|(_, _, fs)| fs.iter())
+                .chain(expansions.iter().flat_map(|e| e.features()))
+                .copied()
+                .collect::<HashSet<_>>()
+                .into_iter()
+                .collect();
             let weights = self.memory.read_weights(&distinct).await;
+            // `options` hold the plain pattern values (what TD learns); `ranked` what the
+            // move is chosen on: the same with 1-ply, the expectimax value with 2-ply.
             let options: Vec<Opt> = opts
                 .iter()
                 .map(|(m, gain, fs)| Opt {
@@ -142,7 +158,16 @@ impl Worker {
                     coverage: coverage(fs, &weights),
                 })
                 .collect();
-            let (choice, mut path) = choose(&options, rng, &self.cfg);
+            let ranked: Vec<Opt> = if expansions.is_empty() {
+                options.iter().map(|o| Opt { ..*o }).collect()
+            } else {
+                options
+                    .iter()
+                    .zip(&expansions)
+                    .map(|(o, e)| Opt { value: e.expectation(&weights, self.cfg.scale), ..*o })
+                    .collect()
+            };
+            let (choice, mut path) = choose(&ranked, rng, &self.cfg);
             let (i, conf, probs) = match choice {
                 Some(c) => (c, None, None),
                 None => {
@@ -168,7 +193,7 @@ impl Worker {
             }
             self.stats.lock().unwrap().decision(path, g.turns);
             if spot {
-                self.publish_spot(slot, &g, path.name(), Some(chosen.mv), &options, probs, conf);
+                self.publish_spot(slot, &g, path.name(), Some(chosen.mv), &ranked, probs, conf);
                 tokio::time::sleep(self.spot_delay).await;
             }
         }
@@ -287,6 +312,7 @@ pub async fn run(wid: u32, port: u16) -> Result<()> {
             scale: env("WEIGHT_SCALE", 1000),
         },
         features: Features::new(&std::env::var("TUPLES").unwrap_or_else(|_| "4x4".into())),
+        depth: env("SEARCH_DEPTH", 2u32).clamp(1, 2),
         n_spotlight: if wid == 0 { env("SPOTLIGHT_GAMES", 6) } else { 0 },
         spot_delay: Duration::from_secs_f64(env("SPOTLIGHT_DELAY_MS", 150.0) / 1000.0),
         memory,
@@ -312,11 +338,11 @@ pub async fn run(wid: u32, port: u16) -> Result<()> {
     }
 
     let mut lines = BufReader::new(rd).lines();
-    while let Some(line) = lines.next_line().await? {
+    // Runs until the main process goes away (EOF or connection reset), then exits quietly.
+    while let Ok(Some(line)) = lines.next_line().await {
         if let Ok(msg) = serde_json::from_str::<Value>(&line) {
             w.handle(msg);
         }
     }
-    // The main process went away.
     std::process::exit(0);
 }

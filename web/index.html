@@ -294,7 +294,7 @@ function render() {
   }
   const s = status;
   document.getElementById('pills').innerHTML = [
-    ['decider', s.decider_status], ['n-tuple', s.tuples], ['α', s.alpha], ['ScyllaDB', s.scylla], ...(s.procs ? [['workers', `${s.worker_kind ?? ''} ${s.workers_busy ?? '–'}/${s.procs} busy`]] : []),
+    ['decider', s.decider_status], ['n-tuple', s.tuples], ['α', s.alpha], ['search', s.search_depth ? `${s.search_depth}-ply` + (s.weight_ttl_ms ? `, cache ${s.weight_ttl_ms} ms` : '') : null], ['ScyllaDB', s.scylla], ...(s.procs ? [['workers', `${s.worker_kind ?? ''} ${s.workers_busy ?? '–'}/${s.procs} busy`]] : []),
     ...(s.paused ? [['state', 'paused']] : [])].map(([k, v]) => `<span class="pill">${k} <b>${v ?? '–'}</b></span>`).join('');
   document.getElementById('pause').textContent = s.paused ? 'Resume' : 'Pause';
 }

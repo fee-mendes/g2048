@@ -4,16 +4,18 @@ Many bot games of 2048 each make a decision every turn, and all of them share
 one memory in ScyllaDB. For each legal move, the bot works out the board that
 move produces (the *afterstate*, before the random tile appears) and scores it
 with an **n-tuple network**: the sum of learned weights of the small cell
-patterns on that board, about 32 of them, each one a single-row read from
-ScyllaDB. It plays the move with the best "points now + learned value". After
-every move, the previous board's patterns get a counter increment that moves
-their value toward what actually followed (TD learning). While memory is still
-empty, [Laya](https://pypi.org/project/laya/), a fast non-autoregressive
-decision model, makes the first moves.
+patterns on that board, 32 of them, each a single-row counter in ScyllaDB. It
+looks one step further (**2-ply expectimax**): for every tile that could spawn
+next, what is the best reply worth? Then it plays the move with the best
+expected value. After every move, the previous board's patterns get counter
+increments that move their value toward what actually followed (TD learning).
+While memory is still empty, [Laya](https://pypi.org/project/laya/), a fast
+non-autoregressive decision model, makes the first moves. Laya can itself be
+fine-tuned from what the memory learned.
 
-Every game learns from every other game, live. From an empty table, the bots
-go from random-level play to building 1024s within half an hour (2048 in ~45%
-of games after ~12k games, in simulation). You watch it happen in the browser:
+Every game learns from every other game, live. The games run in a Rust worker
+(scylla-rust-driver). The Python main process hosts Laya, the live dashboard
+and metrics. You watch the bots go from random-level play to building 2048s:
 live boards, scores, max tiles, and ScyllaDB reads, writes and latency.
 
 ![dashboard](docs/dashboard.png)
@@ -48,18 +50,24 @@ SCYLLA_USER=scylla SCYLLA_PASSWORD=... SCYLLA_DC=AWS_US_EAST_1 SCYLLA_RF=3 ./run
 ## What happens every turn
 
 ```
-for each legal move m:   after_m, gain_m = slide(board, m)           deterministic, no random tile
-                         patterns_m = 32 (tuple, pattern) features of after_m
-read (concurrently):     SELECT weight FROM ntuple WHERE tuple = ? AND pattern = ?
-                         for every distinct pattern of the 2–4 candidates   (~80 single-row reads)
-value:                   V(after_m) = sum of its patterns' weights / 1000
-policy:                  memory  argmax gain_m + V(after_m)
+for each legal move m:   after_m, gain_m = slide(board, m)             deterministic, no random tile
+2-ply:                   for every tile spawn s after m (each empty cell x {2: 90%, 4: 10%})
+                         and every reply r: after_mr, gain_mr = slide(spawned board, r)
+weights:                 the patterns of all those boards (~600 distinct), from a per-worker cache;
+                         a miss or an entry older than WEIGHT_TTL_MS (1 s) is re-read, concurrently:
+                         SELECT weight FROM ntuple WHERE tuple = ? AND pattern = ?
+value:                   V(board) = sum of its 32 patterns' weights / 1000
+policy:                  memory  argmax gain_m + average over s of max over r (gain_mr + V(after_mr))
                          laya    memory barely knows these boards (< 50% of patterns seen)
 learn (TD(0)):           the previous afterstate's patterns get
                          α/32 · (gain_m + V(after_m) − V(previous)) · 1000   each; at game over, target 0
-write:                   increments are averaged per pattern locally and flushed every 100 ms:
+write:                   increments are averaged per pattern and flushed every 100 ms (also to the cache):
                          UPDATE ntuple SET weight = weight + ? WHERE tuple = ? AND pattern = ?
 ```
+
+Search only decides which move to play; learning uses the plain pattern
+values. `SEARCH_DEPTH=1` and `WEIGHT_TTL_MS=0` give the simpler variant, where
+every decision reads its ~80 patterns straight from ScyllaDB.
 
 ```sql
 CREATE TABLE g2048.ntuple (
@@ -72,6 +80,24 @@ CREATE TABLE g2048.ntuple (
 
 At most 4 × 16⁴ = 262k rows. Every read and write is a single-row partition.
 The keyspace uses tablets, which requires ScyllaDB 2026.3+ for counter tables.
+
+### The game worker is Rust
+
+The first runner played the games in Python. One Python process tops out at a
+few thousand requests per second, and each decision needs dozens of reads, so
+requests queued inside the client: 6 processes managed ~450 decisions/s, with a
+client read p99 of ~190 ms while ScyllaDB itself answered in ~7 ms.
+
+`worker-rs/` is the same worker in Rust: game engine, patterns, policy, search,
+TD and flushing, on [scylla-rust-driver](https://github.com/scylladb/scylla-rust-driver),
+in one multi-threaded process. It speaks the same line-by-line JSON protocol
+to the Python main process, which keeps Laya, the dashboard and the metrics.
+`tests/parity.rs` checks it against values generated from the Python code
+(`scripts/gen_rust_vectors.py`): slides, scores, pattern encodings, canonical
+keys, TD increments, flush steps, latency buckets and 2-ply search values.
+`run.sh` builds it when `cargo` is present, and the Docker image builds it in a
+first stage. `WORKER=python` uses the Python worker (`loop/worker.py`), which
+stays as the readable reference.
 
 ### Why patterns, and why TD
 
@@ -155,32 +181,46 @@ weight cache kept in sync with ScyllaDB.
 
 ## Measured
 
-A live run from an empty table on a shared laptop (Apple M-series, 12 cores;
-ScyllaDB 2026.3.1 in Docker Desktop with `--smp 2`, 4 GB; Laya on MPS; 6 worker
-processes; 60 concurrent games). Everything, including the load generator,
+Live runs from an empty table on a shared laptop (Apple M-series, 12 cores;
+ScyllaDB 2026.3.1 in Docker Desktop with `--smp 4`, 4 GB; Laya fine-tuned
+(`models/laya-2048`) on MPS). Everything, including the load generator,
 shares one machine, so treat throughput and latency as illustrative, not as a
-benchmark:
+benchmark.
 
-| minute | games | avg score (last 500) | decisions/s | reads/s | counter writes/s | ScyllaDB read p99 (server) |
-|---|---|---|---|---|---|---|
-| 5 | 332 | 4,827 | 450 | 36k | 5.8k | 6 ms |
-| 10 | 668 | 5,517 | 491 | 38k | 6.3k | 10 ms |
-| 15 | 947 | 6,166 | 464 | 38k | 6.1k | 6 ms |
-| 20 | 1,214 | 7,046 | 468 | 39k | 6.2k | 20 ms |
-| 30 | 1,707 | **7,875** (still rising) | 423 | 36k | 5.6k | 16 ms |
+**Rust worker, 12 games, 15 minutes each:**
 
-Over the last 1,000 games at minute 30: 512: 62%, **1024: 14%**; best score
-17,076. That's already ~1.6× the best board-key design after 30k games, from
-1.7k games. No 2048 yet at 30 minutes. The table held 37k pattern rows, with
-no dropped writes. Each decision is ~80 single-row reads, and the Python client
-(~450 decisions/s) is the bottleneck, not ScyllaDB.
+| | 1-ply, every decision reads ScyllaDB | **2-ply + weight cache (default)** |
+|---|---|---|
+| games played | 3,174 | 3,734 |
+| avg score, last 500 games | 7,227 | **14,923** (still rising) |
+| last 1,000 games reaching 1024 / 2048 | 23% / 0.1% | **57% / 17%** |
+| best score | 26,676 | 36,832 |
+| decisions/s | 1.1–1.5k | ~2.7k |
+| ScyllaDB reads/s / counter writes/s | 90–125k / 12k | 30–33k / 22k |
+| read p99: ScyllaDB (server) / client | 6–10 / 15–18 ms | 5–7 / 12–15 ms |
 
-This run divided every step by the number of workers. That starved the rare
-late-game patterns and learned more slowly per game than the single-process
-simulator (7.9k vs ~13k average around 1.7k games). The simulator reproduces
-it (8.2k at 1.5k games). The runner now divides by min(workers, local touches)
-instead, which simulated ~65% higher at 3k games (see *Why patterns, and why
-TD*). It hasn't been re-measured live yet.
+The score curve for 2-ply, from empty memory: 10.3k at minute 3, 12.3k at 6,
+13.5k at 9, 14.7k at 12, 14.9k at 15.
+
+**Python vs Rust worker, 1-ply**, concurrency sweep (`scripts/loadtest.py`):
+6 Python processes reached ~450 decisions/s, with client read p99 ~190 ms
+while ScyllaDB's own p99 was ~7 ms: requests were queueing in the Python
+client. One Rust process:
+
+| games | decisions/s | ScyllaDB read p50 / p99 | client read p50 / p99 |
+|---|---|---|---|
+| 8 | 1,185 | 0.6 / 1.6 ms | 1.0 / 4.4 ms |
+| 16 | 1,428 | 0.9 / 13 ms | 3.4 / 22 ms |
+| 32 | 1,538 | 1.1 / 45 ms | 4.1 / 55 ms |
+| 60 | 1,445 | 1.0 / 85 ms | 3.7 / 89 ms |
+
+From ~16 games, the ScyllaDB node (4 shards at 62–78% reactor utilization,
+sharing the laptop with the load generator) sets the pace, and more games only
+add queueing. Hence the default of 12 games (6 of them slowed-down spotlight
+games).
+
+Earlier, with the Python worker and 1-ply (6 processes, 60 games, a step
+division since fixed), the average reached 7,875 after 30 minutes.
 
 ### Laya on its own
 
@@ -282,8 +322,11 @@ model when memory is new) and the ScyllaDB schema don't change.
 | `SCYLLA_RF` | `1` | replication factor used when creating the keyspace |
 | `SCYLLA_CL` | `LOCAL_ONE` | consistency level for reads and counter writes |
 | `SCYLLA_METRICS_URL` | `http://<host>:9180/metrics` for a single local host | server-side latency source for the dashboard |
-| `CONCURRENT_GAMES` | `60` | total games, split across worker processes (each decision issues ~80 reads) |
-| `RUNNER_PROCS` | `cpu_count/2`, max 8 | game worker processes |
+| `CONCURRENT_GAMES` | `12` (Rust), `60` (Python) | total games, split across worker processes |
+| `RUNNER_PROCS` | `1` (Rust), `cpu_count/2` max 8 (Python) | game worker processes |
+| `WORKER` | `rust` if built, else `python` | game worker implementation |
+| `SEARCH_DEPTH` | `2` (Rust), `1` (Python) | 1 = greedy on pattern values, 2 = expectimax over tile spawns and replies |
+| `WEIGHT_TTL_MS` | `1000` (Rust) | per-worker weight cache lifetime; `0` reads every pattern from ScyllaDB each decision |
 | `TUPLES` | `4x4` | pattern set: `4x4` (4-cell shapes) or `4x6` (6-cell, stronger eventually, 20× more rows) |
 | `ALPHA` | `0.1` | TD step size (divided by the 32 patterns) |
 | `WEIGHT_SCALE` | `1000` | weights are stored as round(weight × scale) |
@@ -302,7 +345,9 @@ model when memory is new) and the ScyllaDB schema don't change.
 
 ```
 engine/      game2048.py (rules), ntuple.py (pattern features), canonical.py (8 symmetries; Laya's cache key)
-loop/        policy.py, memory.py, decider.py, metrics.py, worker.py (game processes), runner.py (main: web + Laya)
+worker-rs/   the Rust game worker (default): game, ntuple, policy, search, memory (ScyllaDB + cache), worker (IPC)
+loop/        runner.py (main: web + Laya + metrics), decider.py, metrics.py; worker.py, policy.py,
+             memory.py (the Python reference worker)
 web/         index.html: live dashboard, no external dependencies
 schema/      schema.cql (the runner also applies it)
 dashboards/  Grafana dashboard + provisioning, prometheus.yml
@@ -314,4 +359,5 @@ tests/       game rules, every symmetry × move, n-tuple symmetry, TD increments
 
 ```bash
 .venv/bin/python -m pytest tests
+cargo test --release --manifest-path worker-rs/Cargo.toml    # parity with the Python code
 ```

@@ -61,6 +61,42 @@ for _ in range(200):
     steps = flush_steps(batch, w)
     out["flush"].append({"writers": w, "batch": [[p, s, n] for (_, p), (s, n) in batch.items()],
                          "steps": [steps[(0, p)] for (_, p) in batch]})
+# 2-ply expectimax values (scripts/search_bench.py) under random weights.
+import scripts.search_bench as sb
+
+
+class _T:
+    features = f44
+    scale = 1000
+    w = {}
+
+
+sb.T = _T
+out["search"] = []
+for b in boards[:40]:
+    if not any(slide(b, m)[0] != b for m in MOVES) or sum(1 for e in b if e == 0) > 10:
+        continue
+    vals, need = {}, set()
+    for m in MOVES:
+        after, gain = slide(b, m)
+        if after != b:
+            vals[m] = gain + sb.chance(after, 1, need)
+    out["search"].append({"board": b, "values": vals})
+    if len(out["search"]) >= 20:
+        break
+# weights for every pattern those searches touch, drawn after the fact and re-evaluated
+all_feats = set()
+for case in out["search"]:
+    for m in MOVES:
+        after, gain = slide(case["board"], m)
+        if after != case["board"]:
+            sb.chance(after, 1, all_feats)
+_T.w = {f: rng.randrange(-20000, 20000) for f in sorted(all_feats) if rng.random() < 0.8}
+for case in out["search"]:
+    for m in list(case["values"]):
+        after, gain = slide(case["board"], m)
+        case["values"][m] = gain + sb.chance(after, 1, set())
+out["search_weights"] = [[t, p, w] for (t, p), w in sorted(_T.w.items())]
 for s in [0, 1e-6, 1e-5, 1.2e-5, 5e-4, 1e-3, 0.0123, 0.5, 3.0, 100.0]:
     out["lat"].append([s, lat_index(s)])
 print(json.dumps(out))

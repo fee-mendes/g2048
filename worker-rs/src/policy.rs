@@ -32,6 +32,7 @@ impl Path {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct Opt {
     pub mv: usize,
     pub gain: u32,
