@@ -64,6 +64,7 @@ fn slides_features_and_canonical_match() {
         assert_eq!(key, case["canonical"][0].as_str().unwrap());
         assert_eq!(sym as u64, case["canonical"][1].as_u64().unwrap());
         assert_eq!(transform(&b, sym), board(&case["transform_sym"]));
+        assert_eq!(g2048_worker::positions::position_key(&b).0, case["position_key"].as_i64().unwrap());
     }
 }
 

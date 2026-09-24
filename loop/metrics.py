@@ -61,7 +61,7 @@ class WorkerStats:
         self.dec[path] += 1
         b = min(turn // 50, 12)
         self.turn_total[b] += 1
-        if path == "memory" or path == "explore":
+        if path == "memory":
             self.turn_hits[b] += 1
 
     def read(self, seconds, ok):
@@ -146,7 +146,7 @@ class Aggregator:
         point = {
             "t": round(now - self.t0, 1),
             "dps": {p: round(dec[p] / dt, 1) for p in PATHS},
-            "hit": (dec["memory"] + dec["explore"]) / n if n else None,
+            "hit": dec["memory"] / n if n else None,
             "games_s": round(len(games) / dt, 2),
             "avg_score": round(sum(self.recent_scores) / len(self.recent_scores))
             if self.recent_scores else None,

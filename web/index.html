@@ -103,7 +103,7 @@ canvas { width: 100%; display: block; }
           <button data-ms="150">Watch</button><button data-ms="25">Fast</button><button data-ms="0">Live</button></span></span></h2>
       <div class="boards" id="boards"></div>
       <div class="note">Spotlight games play at the speed chosen above (Live: full speed, boards redrawn ~10 times a second); the rest always run at full speed.
-        Under each board, per move: points now + the learned value of the board it leads to (the sum of its ~32 pattern weights read from ScyllaDB), and the share of those patterns memory already knows; or Laya's probabilities when memory barely knows the options.</div>
+        Under each board, per move: positions memory shows the average points scored after that move from this exact board and how often it was played ("new" = never); pattern memory shows points now + the learned value of the resulting board and the share of its patterns memory knows. When Laya decides, its probabilities are shown instead.</div>
     </div>
     <div class="charts">
       <div class="panel"><h2>Decisions / second by path
@@ -157,15 +157,21 @@ function renderBoard(el, f) {
   foot.innerHTML = `<span class="badge ${f.path}">${f.path === 'over' ? 'game over' : label}</span>` +
     (f.move ? `<span class="arrow">${ARROWS[f.move]}</span>` : '') +
     (f.path === 'laya' && f.conf != null ? `<span style="color:var(--muted)">confidence ${f.conf.toFixed(3)}</span>` : '') +
-    (f.path !== 'laya' && f.mem && Object.keys(f.mem).length ? `<span style="color:var(--muted)">expects ${fmtK(Math.max(...Object.values(f.mem).map(m => m.value)))} more points</span>` : '');
+    (f.path !== 'laya' && f.mem && Object.keys(f.mem).length ? (Object.values(f.mem).some(m => m.value != null) ? `<span style="color:var(--muted)">expects ${fmtK(Math.max(...Object.values(f.mem).map(m => m.value || 0)))} more points</span>` : '') : '');
   const opts = el.querySelector('.opts');
   if (f.path === 'over') { opts.innerHTML = ''; return; }
   const useProbs = f.path === 'laya' && f.probs;
-  const maxVal = Math.max(1, ...Object.values(f.mem || {}).map(m => m.value));
+  const maxVal = Math.max(1, ...Object.values(f.mem || {}).map(m => m.value || 0));
   opts.innerHTML = 'UDLR'.split('').map(m => {
     let top, frac, col;
     if (useProbs) { const p = f.probs[m] || 0; top = (p * 100).toFixed(0) + '%'; frac = p; col = C.laya; }
-    else { const s = (f.mem || {})[m]; top = s ? `${fmtK(s.value)} · ${Math.round(s.coverage * 100)}%` : '–'; frac = s ? Math.max(0, s.value) / maxVal : 0; col = f.path === 'explore' ? C.explore : C.memory; }
+    else {
+      const s = (f.mem || {})[m];
+      if (!s) top = '–';
+      else if ('plays' in s) top = s.plays ? `${fmtK(s.value)} · ${fmtK(s.plays)}×` : 'new';
+      else top = `${fmtK(s.value)} · ${Math.round(s.coverage * 100)}%`;
+      frac = s && s.value ? Math.max(0, s.value) / maxVal : 0; col = f.path === 'explore' ? C.explore : C.memory;
+    }
     return `<div class="opt ${m === f.move ? 'sel' : ''}">${ARROWS[m]} ${top}<div class="bar"><span style="width:${(frac * 100).toFixed(0)}%;background:${col}"></span></div></div>`;
   }).join('');
 }
@@ -248,6 +254,16 @@ function barChart(id, labels, values, { color = C.memory, yFmt = fmtK, yMax = nu
 }
 
 // ---------- page ----------
+function s_laya(st) {
+  const t = st.laya_train || {};
+  if (!t.event) return null;
+  const pct = x => x == null ? '–' : (x * 100).toFixed(1) + '%';
+  const label = `Laya training` + (t.round ? ` · round ${t.round}` : '');
+  if (t.event === 'waiting') return kpi(label, 'waiting', `${fmtK(t.examples || 0)} / ${fmtK(t.need)} boards with 2+ recorded moves`, C.laya);
+  if (t.event === 'starting') return kpi(label, 'starting', 'loading Laya for training', C.laya);
+  if (t.event === 'training') return kpi(label, 'training', `${fmtK(t.examples)} boards · agreement ${pct(t.before)} before`, C.laya);
+  return kpi(label, pct(t.after), `agreement with best recorded move (was ${pct(t.before)}) · ${fmtK(t.examples)} boards`, C.laya);
+}
 function kpi(label, value, sub, color) {
   return `<div class="kpi"><div class="l">${label}</div><div class="v" style="${color ? 'color:' + color : ''}">${value}</div><div class="s">${sub || '&nbsp;'}</div></div>`;
 }
@@ -273,6 +289,7 @@ function render() {
       ? kpi('ScyllaDB write p99', fmt(lp.srv_write_p99, 2) + ' ms', `p50 ${fmt(lp.srv_write_p50, 2)} · client p99 ${fmt(lp.write_p99, 1)} ms`, C.write)
       : kpi('Write p99 (client)', lp.write_p99 == null ? '–' : fmt(lp.write_p99, 2) + ' ms', `p50 ${fmt(lp.write_p50, 2)} ms · counters`, C.write),
     kpi('Laya decisions, last min', fmt(layaMin), `${fmtK(tot.laya || 0)} total · ` + (lastLaya == null ? 'none yet' : lastLaya < 5 ? 'calling now' : `last ${ago(lastLaya)} ago`), C.laya),
+    ...(s_laya(status) ? [s_laya(status)] : []),
     kpi('Games', fmtK(tot.games || 0), `${fmt(lp.games_s, 1)}/s · ${fmtK(lp.active)} active`),
     kpi('Best', fmtK(summary?.best_tile || 0), `best score ${fmtK(summary?.best_score || 0)}`),
   ].join('');
@@ -300,7 +317,7 @@ function render() {
   }
   const s = status;
   document.getElementById('pills').innerHTML = [
-    ['decider', s.decider_status], ['n-tuple', s.tuples], ['α', s.alpha], ['search', s.search_depth ? `${s.search_depth}-ply` + (s.weight_ttl_ms ? `, cache ${s.weight_ttl_ms} ms` : '') : null], ['ScyllaDB', s.scylla], ...(s.procs ? [['workers', `${s.worker_kind ?? ''} ${s.workers_busy ?? '–'}/${s.procs} busy`]] : []),
+    ['decider', s.decider_status], ['memory', s.memory_mode], ...(s.memory_mode === 'ntuple' ? [['n-tuple', s.tuples], ['α', s.alpha], ['search', s.search_depth ? `${s.search_depth}-ply` + (s.weight_ttl_ms ? `, cache ${s.weight_ttl_ms} ms` : '') : null]] : []), ['ScyllaDB', s.scylla], ...(s.procs ? [['workers', `${s.worker_kind ?? ''} ${s.workers_busy ?? '–'}/${s.procs} busy`]] : []),
     ...(s.paused ? [['state', 'paused']] : [])].map(([k, v]) => `<span class="pill">${k} <b>${v ?? '–'}</b></span>`).join('');
   document.getElementById('pause').textContent = s.paused ? 'Resume' : 'Pause';
   document.querySelectorAll('#speed button').forEach(b => b.classList.toggle('on', +b.dataset.ms === s.spot_delay_ms));

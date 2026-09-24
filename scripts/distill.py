@@ -16,19 +16,14 @@ option markers, and writes a checkpoint folder that `laya.load(path)` accepts
 (LAYA_MODEL=models/laya-2048 for the runner).
 """
 import argparse
-import glob
-import json
 import os
 import pickle
 import random
-import shutil
 import time
 
 from engine.game2048 import MOVES, Game, slide
 from engine.ntuple import Features
-from loop.decider import QUESTIONS, laya_state
-
-HUB_ID = "convaiinnovations/laya"
+from loop.laya_train import HUB_ID
 
 
 class Teacher:
@@ -93,99 +88,22 @@ def cmd_dataset(a):
           f"epsilon {a.epsilon}); label mix {mix}; {time.time() - t0:.0f}s")
 
 
-def encode(agent, rows):
-    """Tokenize (board, move) rows with the runner's exact prompt."""
-    ids = ["move"]
-    internal = {"move": agent._to_internal(QUESTIONS["move"])}
-    order = list(QUESTIONS["move"]["criteria"])  # marker order: U, D, L, R
-    out = []
-    for board, move in rows:
-        item = agent._encode_state(laya_state(board), ids, internal)[0]
-        item["label"] = order.index(move)
-        out.append(item)
-    return out
-
-
 def cmd_train(a):
-    import torch
-    import torch.nn.functional as F
-    from safetensors.torch import save_file
-
-    import laya
-    from laya.common import collate_items
-
-    torch.manual_seed(a.seed)
-    agent = laya.load(HUB_ID, device=a.device)
-    model, dev = agent.model, agent.device
+    from loop.laya_train import LayaTrainer
+    random.seed(a.seed)
+    t = LayaTrainer(HUB_ID, device=a.device, lr=a.lr, batch=a.batch, seed=a.seed)
     with open(a.data, "rb") as fh:
         rows = pickle.load(fh)
-    held = rows[:a.holdout]
-    train = rows[a.holdout:]
-    t0 = time.time()
-    enc_train, enc_held = encode(agent, train), encode(agent, held)
-    print(f"encoded {len(enc_train)} train / {len(enc_held)} held-out boards in {time.time() - t0:.0f}s "
-          f"on {dev}", flush=True)
-
-    def batches(items, bs, shuffle):
-        idx = list(range(len(items)))
-        if shuffle:
-            random.shuffle(idx)
-        for s in range(0, len(idx), bs):
-            b = collate_items([[items[i]] for i in idx[s:s + bs]], agent.tok.pad_token_id)
-            yield ({k: b[k].to(dev) for k in ("input_ids", "attention_mask", "marker_pos", "marker_mask", "qtype")},
-                   b["label"].to(dev))
-
-    def accuracy():
-        model.eval()
-        right = n = 0
-        with torch.no_grad():
-            for x, y in batches(enc_held, 64, False):
-                logits, _ = model(**x)
-                right += (logits.argmax(-1) == y).sum().item()
-                n += len(y)
-        model.train()
-        return right / n
-
-    print(f"held-out agreement with the teacher before training: {accuracy():.1%}", flush=True)
-    opt = torch.optim.AdamW([
-        {"params": model.encoder.parameters(), "lr": a.lr},
-        {"params": [p for n, p in model.named_parameters() if not n.startswith("encoder.")], "lr": a.lr * 10},
-    ], weight_decay=0.01)
-    steps = a.epochs * ((len(enc_train) + a.batch - 1) // a.batch)
-    sched = torch.optim.lr_scheduler.LambdaLR(
-        opt, lambda s: min(1.0, (s + 1) / a.warmup) * max(0.0, 1 - s / steps))
-    model.train()
-    step, t0 = 0, time.time()
-    for ep in range(a.epochs):
-        run_loss = 0.0
-        for x, y in batches(enc_train, a.batch, True):
-            logits, _ = model(**x)
-            loss = F.cross_entropy(logits, y)
-            opt.zero_grad(set_to_none=True)
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            opt.step()
-            sched.step()
-            step += 1
-            run_loss += loss.item()
-            if step % a.log_every == 0:
-                print(f"epoch {ep + 1} step {step}/{steps} loss {run_loss / a.log_every:.3f} "
-                      f"({time.time() - t0:.0f}s)", flush=True)
-                run_loss = 0.0
-        print(f"epoch {ep + 1}: held-out agreement with the teacher {accuracy():.1%}", flush=True)
-
-    # Checkpoint folder = the hub snapshot's config/tokenizer/encoder config + new weights.
-    snap = glob.glob(os.path.expanduser(
-        "~/.cache/huggingface/hub/models--convaiinnovations--laya/snapshots/*/"))[0]
-    if os.path.exists(a.out):
-        shutil.rmtree(a.out)
-    shutil.copytree(snap, a.out, symlinks=False, ignore=shutil.ignore_patterns("model.safetensors"))
-    model.eval()
-    save_file({k: v.detach().cpu().contiguous() for k, v in model.state_dict().items()},
-              os.path.join(a.out, "model.safetensors"))
-    with open(os.path.join(a.out, "distill.json"), "w") as fh:
-        json.dump({"teacher_data": a.data, "samples": len(train), "epochs": a.epochs, "lr": a.lr,
-                   "held_out_agreement": accuracy()}, fh, indent=1)
+    held, train = t.encode(rows[:a.holdout]), t.encode(rows[a.holdout:])
+    print(f"{len(train)} train / {len(held)} held-out boards on {t.device}", flush=True)
+    print(f"held-out agreement with the teacher before training: {t.accuracy(held):.1%}", flush=True)
+    steps = a.epochs * ((len(train) + a.batch - 1) // a.batch)
+    t.train(train, steps, warmup=a.warmup, decay=True, log_every=a.log_every,
+            log=lambda m: print(m, flush=True))
+    acc = t.accuracy(held)
+    print(f"held-out agreement with the teacher after training: {acc:.1%}", flush=True)
+    t.save(a.out, {"teacher_data": a.data, "samples": len(train), "epochs": a.epochs, "lr": a.lr,
+                   "held_out_agreement": acc})
     print(f"saved fine-tuned checkpoint to {a.out}")
 
 

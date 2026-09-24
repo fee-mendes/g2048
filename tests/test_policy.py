@@ -101,3 +101,16 @@ def test_flush_steps_average_and_split_by_local_touches():
              (0, 2): [1200, 3],     # 3 touches: average 400, split across 3 writers
              (0, 3): [8000, 20]}    # popular: average 400, split across all 6 writers
     assert flush_steps(batch, 6) == {(0, 1): 600, (0, 2): 133, (0, 3): 67}
+
+
+def test_position_encoding_round_trip_and_symmetry():
+    from engine.positions import decode, encode, position_key
+    rng = random.Random(9)
+    g = Game(seed=11)
+    for _ in range(60):
+        g.play(rng.choice(g.legal_moves()))
+    assert decode(encode(g.board)) == g.board
+    assert encode([15] * 16) == -1 and decode(-1) == [15] * 16
+    key, _ = position_key(g.board)
+    for s in range(8):
+        assert position_key(transform(g.board, s))[0] == key

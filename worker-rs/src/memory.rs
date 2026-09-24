@@ -44,7 +44,7 @@ impl AddressTranslator for ToContactPoint {
     }
 }
 
-fn env(name: &str, default: &str) -> String {
+pub(crate) fn env(name: &str, default: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| default.to_string())
 }
 
@@ -61,6 +61,31 @@ fn consistency(name: &str) -> Consistency {
 /// Cached weight of a pattern: None = no row in ScyllaDB yet.
 type CacheEntry = (Option<i64>, Instant);
 
+/// A ScyllaDB session configured from the environment (same variables as the Python runner).
+pub async fn connect_session() -> Result<Session> {
+    let hosts: Vec<String> = env("SCYLLA_HOSTS", "127.0.0.1").split(',').map(|h| h.trim().to_string()).collect();
+    let mut policy = DefaultPolicy::builder().token_aware(true);
+    if let Ok(dc) = std::env::var("SCYLLA_DC") {
+        policy = policy.prefer_datacenter(dc);
+    }
+    let profile = ExecutionProfile::builder()
+        .load_balancing_policy(policy.build())
+        .consistency(consistency(&env("SCYLLA_CL", "LOCAL_ONE")))
+        .retry_policy(Arc::new(FallthroughRetryPolicy))
+        .request_timeout(Some(Duration::from_secs(5)))
+        .build();
+    let mut b = SessionBuilder::new()
+        .known_nodes(hosts.iter().map(|h| if h.contains(':') { h.clone() } else { format!("{h}:9042") }))
+        .default_execution_profile_handle(profile.into_handle());
+    if hosts.len() == 1 && (hosts[0] == "127.0.0.1" || hosts[0] == "localhost") {
+        b = b.address_translator(Arc::new(ToContactPoint("127.0.0.1".parse()?)));
+    }
+    if let (Ok(u), Ok(p)) = (std::env::var("SCYLLA_USER"), std::env::var("SCYLLA_PASSWORD")) {
+        b = b.user(u, p);
+    }
+    Ok(b.build().await?)
+}
+
 pub struct Memory {
     session: Session,
     cache: Mutex<HashMap<Feature, CacheEntry>>,
@@ -75,27 +100,7 @@ pub struct Memory {
 
 impl Memory {
     pub async fn connect(stats: Arc<Mutex<WorkerStats>>, writers: u32) -> Result<Memory> {
-        let hosts: Vec<String> = env("SCYLLA_HOSTS", "127.0.0.1").split(',').map(|h| h.trim().to_string()).collect();
-        let mut policy = DefaultPolicy::builder().token_aware(true);
-        if let Ok(dc) = std::env::var("SCYLLA_DC") {
-            policy = policy.prefer_datacenter(dc);
-        }
-        let profile = ExecutionProfile::builder()
-            .load_balancing_policy(policy.build())
-            .consistency(consistency(&env("SCYLLA_CL", "LOCAL_ONE")))
-            .retry_policy(Arc::new(FallthroughRetryPolicy))
-            .request_timeout(Some(Duration::from_secs(5)))
-            .build();
-        let mut b = SessionBuilder::new()
-            .known_nodes(hosts.iter().map(|h| if h.contains(':') { h.clone() } else { format!("{h}:9042") }))
-            .default_execution_profile_handle(profile.into_handle());
-        if hosts.len() == 1 && (hosts[0] == "127.0.0.1" || hosts[0] == "localhost") {
-            b = b.address_translator(Arc::new(ToContactPoint("127.0.0.1".parse()?)));
-        }
-        if let (Ok(u), Ok(p)) = (std::env::var("SCYLLA_USER"), std::env::var("SCYLLA_PASSWORD")) {
-            b = b.user(u, p);
-        }
-        let session = b.build().await?;
+        let session = connect_session().await?;
         // The schema is created by the Python main process before workers start.
         let q_read = session.prepare("SELECT weight FROM g2048.ntuple WHERE tuple = ? AND pattern = ?").await?;
         let mut q_write =

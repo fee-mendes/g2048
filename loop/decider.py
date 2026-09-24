@@ -146,6 +146,16 @@ class LayaDecider:
     def reset(self):
         self.cache.clear()
 
+    async def reload(self, path):
+        """Hot-swap to a new checkpoint (from loop/laya_trainer.py). Loads on the inference
+        thread, so in-flight batches finish on the old model first; cached answers are dropped."""
+        import laya
+        loop = asyncio.get_running_loop()
+        agent = await loop.run_in_executor(self.pool, lambda: laya.load(path, device=self.device))
+        self.agent, self.model_id = agent, path
+        self.cache.clear()
+        self.status = "ready (%s, %s)" % (agent.device, os.path.basename(path.rstrip("/")))
+
 
 class RandomDecider:
     """No model: uniform over legal moves. For machines without Laya, and as a baseline."""

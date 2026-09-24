@@ -10,7 +10,9 @@
 
 use crate::canonical::{canonical, move_char, to_canonical, to_real, transform};
 use crate::game::{slide, Game, MOVES};
+use crate::game::legal_moves;
 use crate::memory::Memory;
+use crate::positions::{position_key, Positions};
 use crate::ntuple::{Feature, Features};
 use crate::policy::{choose, coverage, td_increments, value, Config, Opt, Path};
 use crate::search::{expand, Expansion};
@@ -46,7 +48,10 @@ pub struct Worker {
     n_spotlight: usize,
     /// Per-move delay of spotlight games in ms; 0 = full speed with frames throttled to ~10/s.
     spot_delay_ms: AtomicU64,
-    memory: Arc<Memory>,
+    /// MEMORY=ntuple: pattern weights; MEMORY=positions: whole-board positions (one of them is set).
+    memory: Option<Arc<Memory>>,
+    positions: Option<Arc<Positions>>,
+    epsilon_positions: f64,
     stats: Arc<Mutex<WorkerStats>>,
     tx: mpsc::UnboundedSender<String>,
     laya: Mutex<HashMap<u64, oneshot::Sender<Result<LayaAnswer>>>>,
@@ -113,6 +118,10 @@ impl Worker {
     }
 
     async fn play_game(&self, slot: usize, rng: &mut SmallRng) -> Result<()> {
+        if self.positions.is_some() {
+            return self.play_game_positions(slot, rng).await;
+        }
+        let memory = self.memory.as_ref().unwrap();
         let mut g = Game::new(rng.gen());
         let spot = slot < self.n_spotlight;
         let gen = self.generation.load(Ordering::Relaxed);
@@ -149,7 +158,7 @@ impl Worker {
                 .collect::<HashSet<_>>()
                 .into_iter()
                 .collect();
-            let weights = self.memory.read_weights(&distinct).await;
+            let weights = memory.read_weights(&distinct).await;
             // `options` hold the plain pattern values (what TD learns); `ranked` what the
             // move is chosen on: the same with 1-ply, the expectimax value with 2-ply.
             let options: Vec<Opt> = opts
@@ -185,7 +194,7 @@ impl Worker {
             // TD(0): the previous afterstate led to (points now + value of this afterstate).
             if let Some((pf, pv)) = &prev {
                 if gen == self.generation.load(Ordering::Relaxed) {
-                    self.memory.add(td_increments(pf, *pv, chosen.total(), n_feat, &self.cfg));
+                    memory.add(td_increments(pf, *pv, chosen.total(), n_feat, &self.cfg));
                 }
             }
             prev = Some((opts[i].2.clone(), chosen.value));
@@ -209,12 +218,76 @@ impl Worker {
         if gen == self.generation.load(Ordering::Relaxed) {
             if let Some((pf, pv)) = &prev {
                 // Game over: nothing more to score after the last afterstate.
-                self.memory.add(td_increments(pf, *pv, 0.0, n_feat, &self.cfg));
+                memory.add(td_increments(pf, *pv, 0.0, n_feat, &self.cfg));
             }
             self.stats.lock().unwrap().game_done(g.score, g.max_tile());
         }
         if spot {
             self.publish_spot(slot, &g, "over", None, &[], None, None);
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+        Ok(())
+    }
+
+    /// MEMORY=positions: follow the best recorded outcome for this exact board; when the
+    /// board has never been recorded, Laya decides. With probability EPSILON a recorded
+    /// board lets Laya try one of the moves not recorded there yet.
+    async fn play_game_positions(&self, slot: usize, rng: &mut SmallRng) -> Result<()> {
+        let pos = self.positions.as_ref().unwrap();
+        let mut g = Game::new(rng.gen());
+        let spot = slot < self.n_spotlight;
+        let gen = self.generation.load(Ordering::Relaxed);
+        let mut traj: Vec<(i64, usize, u64)> = Vec::new(); // (board key, canonical move, score before)
+        let mut running = self.running.subscribe();
+        let mut last_frame = std::time::Instant::now() - Duration::from_secs(1);
+        loop {
+            if !*running.borrow() {
+                running.wait_for(|r| *r).await?;
+            }
+            let legal = legal_moves(&g.board);
+            if legal.is_empty() {
+                break;
+            }
+            let (key, sym) = position_key(&g.board);
+            let recorded = pos.read(key).await; // canonical move -> (plays, summed score)
+            let mean = |m: usize| recorded.get(&to_canonical(m, sym)).map(|&(p, s)| s as f64 / p as f64);
+            let known: Vec<usize> = legal.iter().copied().filter(|&m| mean(m).is_some()).collect();
+            let unknown: Vec<usize> = legal.iter().copied().filter(|&m| mean(m).is_none()).collect();
+            let explore = !known.is_empty() && !unknown.is_empty() && rng.gen::<f64>() < self.epsilon_positions;
+            let (mv, path, conf, probs) = if known.is_empty() || explore {
+                let (m, c, p) = self.decide_laya(&g, if explore { &unknown } else { &legal }).await?;
+                (m, if explore { Path::Explore } else { Path::Laya }, Some(c), Some(p))
+            } else {
+                let best = known.iter().copied().max_by(|&a, &b| mean(a).partial_cmp(&mean(b)).unwrap()).unwrap();
+                (best, Path::Memory, None, None)
+            };
+            traj.push((key, to_canonical(mv, sym), g.score));
+            g.play(mv);
+            self.stats.lock().unwrap().decision(path, g.turns);
+            if spot {
+                let delay = self.spot_delay_ms.load(Ordering::Relaxed);
+                if delay > 0 || last_frame.elapsed() >= Duration::from_millis(100) {
+                    let mem: Map<String, Value> = legal
+                        .iter()
+                        .map(|&m| {
+                            let (plays, _) = recorded.get(&to_canonical(m, sym)).copied().unwrap_or((0, 0));
+                            (move_char(m).to_string(), json!({"value": mean(m).map(|v| v.round()), "plays": plays}))
+                        })
+                        .collect();
+                    self.send_frame(slot, &g, path.name(), Some(mv), mem, probs, conf);
+                    last_frame = std::time::Instant::now();
+                }
+                if delay > 0 {
+                    tokio::time::sleep(Duration::from_millis(delay)).await;
+                }
+            }
+        }
+        if gen == self.generation.load(Ordering::Relaxed) {
+            pos.record_game(&traj, g.score).await;
+            self.stats.lock().unwrap().game_done(g.score, g.max_tile());
+        }
+        if spot {
+            self.send_frame(slot, &g, "over", None, Map::new(), None, None);
             tokio::time::sleep(Duration::from_secs(2)).await;
         }
         Ok(())
@@ -237,6 +310,20 @@ impl Worker {
                  json!({"value": o.total().round(), "gain": o.gain, "coverage": (o.coverage * 100.0).round() / 100.0}))
             })
             .collect();
+        self.send_frame(slot, g, path, mv, mem, probs, conf);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn send_frame(
+        &self,
+        slot: usize,
+        g: &Game,
+        path: &str,
+        mv: Option<usize>,
+        mem: Map<String, Value>,
+        probs: Option<Map<String, Value>>,
+        conf: Option<f64>,
+    ) {
         self.send(json!({
             "op": "spot", "slot": slot, "board": g.tile_values(), "score": g.score, "turn": g.turns,
             "path": path, "move": mv.map(|m| move_char(m).to_string()), "mem": mem,
@@ -290,7 +377,9 @@ impl Worker {
             }
             "reset" => {
                 self.generation.fetch_add(1, Ordering::Relaxed);
-                self.memory.drop_pending();
+                if let Some(m) = &self.memory {
+                    m.drop_pending();
+                }
             }
             _ => {}
         }
@@ -299,8 +388,13 @@ impl Worker {
 
 pub async fn run(wid: u32, port: u16) -> Result<()> {
     let stats = Arc::new(Mutex::new(WorkerStats::default()));
-    let memory = Arc::new(Memory::connect(stats.clone(), env("RUNNER_PROCS", 1)).await?);
-    tokio::spawn(memory.clone().flusher());
+    let (memory, positions) = if std::env::var("MEMORY").as_deref() == Ok("ntuple") {
+        let m = Arc::new(Memory::connect(stats.clone(), env("RUNNER_PROCS", 1)).await?);
+        tokio::spawn(m.clone().flusher());
+        (Some(m), None)
+    } else {
+        (None, Some(Arc::new(Positions::connect(stats.clone()).await?)))
+    };
 
     let stream = TcpStream::connect(("127.0.0.1", port)).await?;
     let (rd, mut wr) = stream.into_split();
@@ -326,6 +420,8 @@ pub async fn run(wid: u32, port: u16) -> Result<()> {
         n_spotlight: if wid == 0 { env("SPOTLIGHT_GAMES", 6) } else { 0 },
         spot_delay_ms: AtomicU64::new(env("SPOTLIGHT_DELAY_MS", 25u64)),
         memory,
+        positions,
+        epsilon_positions: env("EPSILON", 0.05),
         stats,
         tx,
         laya: Mutex::new(HashMap::new()),

@@ -45,7 +45,7 @@ impl WorkerStats {
         self.dec[path as usize] += 1;
         let b = (turn as usize / 50).min(12);
         self.turn_total[b] += 1;
-        if matches!(path, Path::Memory | Path::Explore) {
+        if path == Path::Memory {
             self.turn_hits[b] += 1;
         }
     }
