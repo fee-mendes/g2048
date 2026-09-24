@@ -283,6 +283,26 @@ doesn't know, not to replace memory. To use it in the runner:
 .venv/bin/python -m scripts.laya_bench --model models/laya-2048 --variants random,greedy,teacher,laya_spec
 ```
 
+### Should Laya decide where memory is uncertain? (`scripts/laya_uncertain.py`)
+
+Memory partly trained (1,500 games, with an update count per pattern), the
+runner's 2-ply search, the same 100 games per variant. A decision is uncertain
+when >= 25% of the candidate boards' patterns have < 50 updates, or memory's
+top two moves are within 0.2%. That's about 16–27% of decisions. Variants
+differ only on those decisions:
+
+| on uncertain boards | avg score | median | 1024 / 2048 / 4096 | picks memory's best |
+|---|---|---|---|---|
+| memory's best move (runner) | **26,322** | 27,218 | 95% / **61%** / **6%** | – |
+| coin flip between memory's top two (control) | 15,189 | 15,080 | 92% / 13% / 0% | 50% |
+| fine-tuned Laya between memory's top two | 19,076 | 16,306 | 97% / 36% / 0% | 56% |
+| fine-tuned Laya, any legal move | 15,643 | 15,122 | 91% / 18% / 0% | 44% |
+
+Fine-tuned Laya carries real signal: it beats the coin flip by ~25%. But even
+on uncertain boards, memory's ranking is much better, so handing those
+decisions to Laya costs ~27% of the score. In this demo Laya's roles are the
+cold start and learning from memory (distillation), not overriding memory.
+
 ## Other changes from the original spec
 
 | Spec | Problem | Here |
