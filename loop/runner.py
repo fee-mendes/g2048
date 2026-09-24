@@ -50,6 +50,7 @@ class Main:
         # games only add queueing latency. Python workers need more games to keep busy.
         self.target_games = env("CONCURRENT_GAMES", 12 if self.worker_kind == "rust" else 60, int)
         self.n_spotlight = env("SPOTLIGHT_GAMES", 6, int)
+        self.spot_delay_ms = env("SPOTLIGHT_DELAY_MS", 25, int)
         self.agg = Aggregator()
         self.decider = make_decider(on_batch=self.agg.laya_batch)
         self.memory = Memory()           # only for TRUNCATE on reset
@@ -80,6 +81,7 @@ class Main:
             share = n // k + (1 if wid < n % k else 0)
             if wid == 0:
                 share = max(share, min(self.n_spotlight, n))
+            self.send(w, {"op": "spot_delay", "ms": self.spot_delay_ms})
             self.send(w, {"op": "games", "n": share})
             if self.paused:
                 self.send(w, {"op": "pause"})
@@ -129,6 +131,10 @@ class Main:
         if op == "concurrency":
             self.target_games = max(0, min(int(cmd["value"]), 50000))
             self.distribute()
+        elif op == "spot_delay":
+            self.spot_delay_ms = max(0, min(int(cmd["ms"]), 2000))
+            for w in self.workers.values():
+                self.send(w, {"op": "spot_delay", "ms": self.spot_delay_ms})
         elif op in ("pause", "resume"):
             self.paused = op == "pause"
             for w in self.workers.values():
@@ -152,7 +158,7 @@ class Main:
                 "tuples": env("TUPLES", "4x4"), "alpha": env("ALPHA", 0.1, float),
                 "epsilon": env("EPSILON", 0.0, float), "concurrency": self.target_games,
                 "procs": self.n_procs, "workers": len(self.workers), "paused": self.paused,
-                "worker_kind": self.worker_kind,
+                "worker_kind": self.worker_kind, "spot_delay_ms": self.spot_delay_ms,
                 # The Rust worker defaults to 2-ply search with a 1 s weight cache; Python is 1-ply.
                 "search_depth": env("SEARCH_DEPTH", 2, int) if self.worker_kind == "rust" else 1,
                 "weight_ttl_ms": env("WEIGHT_TTL_MS", 1000, int) if self.worker_kind == "rust" else 0,

@@ -98,9 +98,11 @@ canvas { width: 100%; display: block; }
       <h2>Live games <span class="legend">
         <span><i style="background:var(--memory)"></i>memory</span>
         <span><i style="background:var(--explore)"></i>explore</span>
-        <span><i style="background:var(--laya)"></i>Laya</span></span></h2>
+        <span><i style="background:var(--laya)"></i>Laya</span>
+        <span class="seg" id="speed" title="How fast the spotlight games play">
+          <button data-ms="150">Watch</button><button data-ms="25">Fast</button><button data-ms="0">Live</button></span></span></h2>
       <div class="boards" id="boards"></div>
-      <div class="note">Spotlight games are slowed down so you can follow them; the rest run at full speed.
+      <div class="note">Spotlight games play at the speed chosen above (Live: full speed, boards redrawn ~10 times a second); the rest always run at full speed.
         Under each board, per move: points now + the learned value of the board it leads to (the sum of its ~32 pattern weights read from ScyllaDB), and the share of those patterns memory already knows; or Laya's probabilities when memory barely knows the options.</div>
     </div>
     <div class="charts">
@@ -190,6 +192,7 @@ function setupCanvas(cv) {
   return [ctx, r.width, r.height];
 }
 function niceMax(v) { if (!(v > 0)) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p; return 10 * p; }
+function ago(s) { s = Math.round(s); return s < 90 ? `${s}s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`; }
 function tfmt(s) { s = Math.round(s); const m = Math.floor(s / 60); return m >= 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}` : `${m}:${String(s % 60).padStart(2, '0')}`; }
 
 // series: [{get, color, fill?, alpha?, dash?}], stacked: bool
@@ -256,6 +259,9 @@ function render() {
   const hit = avg(last5, p => p.hit);
   const lp = history.at(-1) || {};
   const tot = summary?.totals || {};
+  const layaMin = Math.round(history.filter(p => p.t > (lp.t ?? 0) - 60).reduce((a, p) => a + (p.dps.laya || 0), 0));
+  const lastL = [...history].reverse().find(p => p.dps.laya > 0);
+  const lastLaya = lastL ? (lp.t - lastL.t) : null;
   document.getElementById('kpis').innerHTML = [
     kpi('Decisions / s', fmtK(dps), `${fmtK(lp.reads_s)} reads/s · ${fmtK(lp.writes_s)} writes/s` + (dps ? ` · ${fmt(lp.reads_s / Math.max(1, sum(lp.dps)), 0)} reads/decision` : '')),
     kpi('Memory hit rate', hit == null ? '–' : (hit * 100).toFixed(1) + '%', 'decisions made from memory, not Laya', C.memory),
@@ -266,7 +272,7 @@ function render() {
     lp.srv_write_p99 != null
       ? kpi('ScyllaDB write p99', fmt(lp.srv_write_p99, 2) + ' ms', `p50 ${fmt(lp.srv_write_p50, 2)} · client p99 ${fmt(lp.write_p99, 1)} ms`, C.write)
       : kpi('Write p99 (client)', lp.write_p99 == null ? '–' : fmt(lp.write_p99, 2) + ' ms', `p50 ${fmt(lp.write_p50, 2)} ms · counters`, C.write),
-    kpi('Laya states / s', fmt(lp.laya_states_s, 0), lp.laya_batch_ms ? `batch ${fmt(lp.laya_avg_batch, 0)} in ${fmt(lp.laya_batch_ms, 0)} ms` : 'idle', C.laya),
+    kpi('Laya decisions, last min', fmt(layaMin), `${fmtK(tot.laya || 0)} total · ` + (lastLaya == null ? 'none yet' : lastLaya < 5 ? 'calling now' : `last ${ago(lastLaya)} ago`), C.laya),
     kpi('Games', fmtK(tot.games || 0), `${fmt(lp.games_s, 1)}/s · ${fmtK(lp.active)} active`),
     kpi('Best', fmtK(summary?.best_tile || 0), `best score ${fmtK(summary?.best_score || 0)}`),
   ].join('');
@@ -297,6 +303,7 @@ function render() {
     ['decider', s.decider_status], ['n-tuple', s.tuples], ['α', s.alpha], ['search', s.search_depth ? `${s.search_depth}-ply` + (s.weight_ttl_ms ? `, cache ${s.weight_ttl_ms} ms` : '') : null], ['ScyllaDB', s.scylla], ...(s.procs ? [['workers', `${s.worker_kind ?? ''} ${s.workers_busy ?? '–'}/${s.procs} busy`]] : []),
     ...(s.paused ? [['state', 'paused']] : [])].map(([k, v]) => `<span class="pill">${k} <b>${v ?? '–'}</b></span>`).join('');
   document.getElementById('pause').textContent = s.paused ? 'Resume' : 'Pause';
+  document.querySelectorAll('#speed button').forEach(b => b.classList.toggle('on', +b.dataset.ms === s.spot_delay_ms));
 }
 
 let ws;
@@ -327,6 +334,9 @@ document.getElementById('apply').onclick = () => send({ op: 'concurrency', value
 document.getElementById('pause').onclick = () => send({ op: status.paused ? 'resume' : 'pause' });
 document.getElementById('reset').onclick = () => {
   if (confirm('Truncate g2048.ntuple and start learning from scratch?')) { history = []; send({ op: 'reset' }); }
+};
+document.getElementById('speed').onclick = e => {
+  if (e.target.dataset.ms != null) send({ op: 'spot_delay', ms: +e.target.dataset.ms });
 };
 document.getElementById('win').onclick = e => {
   if (!e.target.dataset.w) return; win = +e.target.dataset.w;

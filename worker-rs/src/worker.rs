@@ -6,6 +6,7 @@
 //!                   {"op":"stats",...} (reply to flush) | {"op":"spot",...}
 //!   main -> worker  {"op":"laya_res","id","move","conf","probs"} | {"op":"flush"}
 //!                   {"op":"games","n"} | {"op":"pause"} | {"op":"resume"} | {"op":"reset"}
+//!                   {"op":"spot_delay","ms"}
 
 use crate::canonical::{canonical, move_char, to_canonical, to_real, transform};
 use crate::game::{slide, Game, MOVES};
@@ -43,7 +44,8 @@ pub struct Worker {
     features: Features,
     depth: u32,
     n_spotlight: usize,
-    spot_delay: Duration,
+    /// Per-move delay of spotlight games in ms; 0 = full speed with frames throttled to ~10/s.
+    spot_delay_ms: AtomicU64,
     memory: Arc<Memory>,
     stats: Arc<Mutex<WorkerStats>>,
     tx: mpsc::UnboundedSender<String>,
@@ -117,6 +119,7 @@ impl Worker {
         let n_feat = self.features.count();
         let mut prev: Option<(Vec<Feature>, f64)> = None; // previous afterstate, for TD
         let mut running = self.running.subscribe();
+        let mut last_frame = std::time::Instant::now() - Duration::from_secs(1);
         loop {
             if !*running.borrow() {
                 running.wait_for(|r| *r).await?;
@@ -193,8 +196,14 @@ impl Worker {
             }
             self.stats.lock().unwrap().decision(path, g.turns);
             if spot {
-                self.publish_spot(slot, &g, path.name(), Some(chosen.mv), &ranked, probs, conf);
-                tokio::time::sleep(self.spot_delay).await;
+                let delay = self.spot_delay_ms.load(Ordering::Relaxed);
+                if delay > 0 {
+                    self.publish_spot(slot, &g, path.name(), Some(chosen.mv), &ranked, probs, conf);
+                    tokio::time::sleep(Duration::from_millis(delay)).await;
+                } else if last_frame.elapsed() >= Duration::from_millis(100) {
+                    self.publish_spot(slot, &g, path.name(), Some(chosen.mv), &ranked, probs, conf);
+                    last_frame = std::time::Instant::now();
+                }
             }
         }
         if gen == self.generation.load(Ordering::Relaxed) {
@@ -272,6 +281,7 @@ impl Worker {
                 self.send(Value::Object(m));
             }
             "games" => self.set_games(msg["n"].as_u64().unwrap_or(0) as usize),
+            "spot_delay" => self.spot_delay_ms.store(msg["ms"].as_u64().unwrap_or(25), Ordering::Relaxed),
             "pause" => {
                 let _ = self.running.send(false);
             }
@@ -314,7 +324,7 @@ pub async fn run(wid: u32, port: u16) -> Result<()> {
         features: Features::new(&std::env::var("TUPLES").unwrap_or_else(|_| "4x4".into())),
         depth: env("SEARCH_DEPTH", 2u32).clamp(1, 2),
         n_spotlight: if wid == 0 { env("SPOTLIGHT_GAMES", 6) } else { 0 },
-        spot_delay: Duration::from_secs_f64(env("SPOTLIGHT_DELAY_MS", 150.0) / 1000.0),
+        spot_delay_ms: AtomicU64::new(env("SPOTLIGHT_DELAY_MS", 25u64)),
         memory,
         stats,
         tx,

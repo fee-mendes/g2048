@@ -6,6 +6,7 @@ IPC with the main process is JSON lines over a local TCP socket:
                   {"op": "stats", ...} (reply to flush) | {"op": "spot", ...}
   main -> worker  {"op": "laya_res", "id", "move", "conf", "probs"} | {"op": "flush"}
                   {"op": "games", "n"} | {"op": "pause"} | {"op": "resume"} | {"op": "reset"}
+                  {"op": "spot_delay", "ms"}
 """
 import asyncio
 import itertools
@@ -15,6 +16,7 @@ import os
 import random
 import signal
 import sys
+import time
 
 from engine.canonical import canonical, to_canonical, to_real, transform
 from engine.game2048 import MOVES, Game, slide
@@ -39,7 +41,7 @@ class Worker:
                                    alpha=env("ALPHA", 0.1, float),
                                    scale=env("WEIGHT_SCALE", 1000, int))
         self.n_spotlight = env("SPOTLIGHT_GAMES", 6, int) if wid == 0 else 0
-        self.spot_delay = env("SPOTLIGHT_DELAY_MS", 150, float) / 1000
+        self.spot_delay = env("SPOTLIGHT_DELAY_MS", 25, float) / 1000   # 0: full speed, ~10 frames/s
         self.stats = WorkerStats()
         self.memory = Memory(on_read=self.stats.read, on_write=self.stats.write,
                              writers=env("RUNNER_PROCS", 1, int))
@@ -84,6 +86,8 @@ class Worker:
                            "lost_callbacks": Memory.lost_callbacks, **self.stats.flush()})
             elif op == "games":
                 self.set_games(msg["n"])
+            elif op == "spot_delay":
+                self.spot_delay = msg["ms"] / 1000
             elif op == "pause":
                 self.running.clear()
             elif op == "resume":
@@ -120,6 +124,7 @@ class Worker:
         gen = self.generation
         cfg, n_feat = self.policy, self.features.count
         prev = None                    # (patterns, value) of the previous afterstate, for TD
+        last_frame = 0.0
         while True:
             if not self.running.is_set():
                 await self.running.wait()
@@ -161,8 +166,12 @@ class Worker:
                 prev = (opts[0][2], options[0].value)
             self.stats.decision(path, g.turns)
             if spot:
-                self.publish_spot(slot, g, path, move, options, probs, conf)
-                await asyncio.sleep(self.spot_delay)
+                now = time.monotonic()
+                if self.spot_delay or now - last_frame >= 0.1:
+                    self.publish_spot(slot, g, path, move, options, probs, conf)
+                    last_frame = now
+                if self.spot_delay:
+                    await asyncio.sleep(self.spot_delay)
         if gen == self.generation:  # a reset happened mid-game: don't write stale outcomes
             if prev is not None:     # game over: nothing more to score after the last afterstate
                 self.memory.add(td_increments(prev[0], prev[1], 0.0, n_feat, cfg))

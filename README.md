@@ -338,7 +338,7 @@ model when memory is new) and the ScyllaDB schema don't change.
 | `LAYA_DEVICE` | auto | `cuda`, `mps` or `cpu` |
 | `LAYA_BATCH` / `LAYA_FLUSH_MS` | `64` / `10` | micro-batch size and max wait |
 | `WRITE_CONCURRENCY` | `128` | in-flight counter updates per worker |
-| `SPOTLIGHT_GAMES` / `SPOTLIGHT_DELAY_MS` | `6` / `150` | games shown on the dashboard, slowed down to be watchable |
+| `SPOTLIGHT_GAMES` / `SPOTLIGHT_DELAY_MS` | `6` / `25` | games shown on the dashboard and their per-move delay (0 = full speed); switchable live on the dashboard |
 | `PORT` | `8048` | dashboard, websocket and `/metrics` |
 
 ## Layout
