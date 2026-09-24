@@ -1,0 +1,53 @@
+# Production-style overrides for a dedicated Linux host (NVIDIA GPU recommended).
+#
+#   sudo deploy/host-setup.sh                       # once: kernel settings, checks
+#   docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml up -d --build
+#
+# ScyllaDB: production mode (no developer/overprovisioned mode), pinned to its own cores,
+# host networking (no Docker NAT: shard-aware routing works, lower latency), data on a
+# host directory that should be XFS on NVMe. The runner is pinned to the remaining cores
+# and gets the GPU. Size everything with the variables below (defaults: a 32-core host).
+services:
+  scylla:
+    network_mode: host
+    ports: !reset []
+    command: >-
+      --smp ${SCYLLA_SMP:-16} --cpuset ${SCYLLA_CPUSET:-0-15} --memory ${SCYLLA_MEMORY:-96G}
+      --overprovisioned 0 --developer-mode 0 --api-address 0.0.0.0
+    volumes: !override
+      - ${SCYLLA_DATA:-/var/lib/scylla}:/var/lib/scylla
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh 127.0.0.1 -e 'SELECT now() FROM system.local' || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 60
+
+  runner:
+    network_mode: host
+    ports: !reset []
+    build:
+      context: .
+      args:
+        TORCH_INDEX: ${TORCH_INDEX:-https://download.pytorch.org/whl/cu126}
+    cpuset: ${RUNNER_CPUSET:-16-31}
+    environment:
+      SCYLLA_HOSTS: 127.0.0.1
+      LAYA_DEVICE: ${LAYA_DEVICE:-cuda}
+      LAYA_MODEL: ${LAYA_MODEL:-convaiinnovations/laya}
+      MEMORY: ${MEMORY:-positions}
+      CONCURRENT_GAMES: ${CONCURRENT_GAMES:-256}
+      LAYA_BATCH: ${LAYA_BATCH:-128}
+    volumes:
+      - hf-cache:/root/.cache/huggingface
+      - ./models:/app/models            # fine-tuned checkpoints, e.g. LAYA_MODEL=models/laya-2048
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  prometheus:
+    volumes: !override
+      - ./deploy/prometheus.prod.yml:/etc/prometheus/prometheus.yml:ro

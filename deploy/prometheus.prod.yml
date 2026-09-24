@@ -1,0 +1,10 @@
+# ScyllaDB and the runner use host networking in deploy/docker-compose.prod.yml.
+global:
+  scrape_interval: 5s
+scrape_configs:
+  - job_name: runner
+    static_configs:
+      - targets: ["host.docker.internal:8048"]
+  - job_name: scylla
+    static_configs:
+      - targets: ["host.docker.internal:9180"]

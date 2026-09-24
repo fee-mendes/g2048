@@ -44,8 +44,49 @@ SCYLLA_HOSTS=node-0.aws-us-east-1.xxxx.clusters.scylla.cloud,node-1...,node-2...
 SCYLLA_USER=scylla SCYLLA_PASSWORD=... SCYLLA_DC=AWS_US_EAST_1 SCYLLA_RF=3 ./run.sh
 ```
 
+**Bigger host:** see [Running on a production host](#running-on-a-production-host).
+
 **Fresh demo:** press *Reset memory* in the dashboard, or run `.venv/bin/python -m scripts.reset`
 (truncates `g2048.ntuple`, using the same environment variables).
+
+## Running on a production host
+
+`deploy/docker-compose.prod.yml` overrides the laptop setup for a dedicated
+Linux host. It hasn't been run on real hardware yet; the merged config
+validates with `docker compose config`.
+- **ScyllaDB** in production mode (no developer or overprovisioned mode),
+  pinned to its own cores, with its memory size, host networking (no Docker
+  NAT, so shard-aware routing works), and data on a host directory.
+- **The runner** pinned to the remaining cores, with an NVIDIA GPU for Laya
+  (torch CUDA build).
+
+```bash
+git clone <this repo> && cd g2048-decision-loop
+sudo deploy/host-setup.sh      # aio-max-nr, checks XFS / Docker / NVIDIA toolkit
+SCYLLA_SMP=16 SCYLLA_CPUSET=0-15 SCYLLA_MEMORY=96G SCYLLA_DATA=/mnt/nvme/scylla RUNNER_CPUSET=16-31 \
+  docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml up -d --build
+# dashboard :8048, Grafana :3001, Prometheus :9091
+```
+
+Sizing:
+
+| | what matters | suggestion |
+|---|---|---|
+| ScyllaDB | one shard per core; RAM per shard; NVMe + XFS | `SCYLLA_SMP` = cores given to it, `SCYLLA_CPUSET` the same cores, `SCYLLA_MEMORY` ≈ 2–4 GB+ per shard (leave RAM for the OS and the runner) |
+| Laya (positions mode) | GPU: Laya makes most decisions there | any recent NVIDIA GPU with ≥ 16 GB (L4, A10G, A100…); `LAYA_BATCH=128` or more keeps it busy; without a GPU set `LAYA_DEVICE=cpu`, `TORCH_INDEX=https://download.pytorch.org/whl/cpu`, and expect ~10× less Laya throughput |
+| Rust worker | CPU for games, search and the driver | the cores left in `RUNNER_CPUSET`; one process uses them all |
+| Load | concurrency vs latency | positions: `CONCURRENT_GAMES` ≥ 2 × `LAYA_BATCH`; ntuple: sweep it (below) |
+
+To carry the fine-tuned Laya over, copy `models/laya-2048` to the host's
+`models/` (mounted into the runner) and set `LAYA_MODEL=models/laya-2048`.
+
+Measuring: `scripts/loadtest.py 16,64,256,1024 60` steps concurrency and
+prints throughput and p50/p99 (client and ScyllaDB) per step;
+`scripts/record.py` + `scripts/summarize.py` capture a whole run. For the
+cleanest ScyllaDB numbers, run the runner on a separate machine
+(`SCYLLA_HOSTS=<db host IP>`) so the load generator doesn't compete for the
+database's CPU. For a multi-node cluster, list all nodes in `SCYLLA_HOSTS`
+and set `SCYLLA_RF=3`.
 
 ## Memory modes
 

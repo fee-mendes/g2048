@@ -8,8 +8,11 @@ RUN cargo build --release
 # Stage 2: the Python main process (dashboard, Laya, metrics) + the worker binary.
 FROM python:3.12-slim
 WORKDIR /app
-# CPU-only torch keeps the image small; for NVIDIA GPUs use a CUDA base image and the default torch wheel.
-RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+# CPU-only torch by default (small image). For an NVIDIA GPU build with
+#   --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu126
+# (the CUDA wheels bundle the CUDA runtime; the host needs the NVIDIA driver + container toolkit).
+ARG TORCH_INDEX=https://download.pytorch.org/whl/cpu
+RUN pip install --no-cache-dir torch --index-url ${TORCH_INDEX}
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY engine engine
