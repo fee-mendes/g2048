@@ -40,6 +40,13 @@ services:
       # positions: Laya makes nearly every decision; on CPU that is ~10-20 per second.
       MEMORY: ${MEMORY:-ntuple}
       CONCURRENT_GAMES: ${CONCURRENT_GAMES:-16}
+      # One Rust process uses every core in RUNNER_CPUSET; more processes split the games.
+      RUNNER_PROCS: ${RUNNER_PROCS:-1}
+      # ntuple mode: 2 = expectimax + weight cache; SEARCH_DEPTH=1 WEIGHT_TTL_MS=0 = every
+      # decision reads its ~80 patterns from ScyllaDB (the heaviest read load).
+      SEARCH_DEPTH: ${SEARCH_DEPTH:-2}
+      WEIGHT_TTL_MS: ${WEIGHT_TTL_MS:-1000}
+      SPOTLIGHT_GAMES: ${SPOTLIGHT_GAMES:-6}
       LAYA_BATCH: ${LAYA_BATCH:-32}
       # Laya's torch threads; the rest of RUNNER_CPUSET is left to the Rust worker.
       OMP_NUM_THREADS: ${LAYA_THREADS:-4}
