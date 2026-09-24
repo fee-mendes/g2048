@@ -1,18 +1,20 @@
-# Production-style overrides for a dedicated Linux host (NVIDIA GPU recommended).
+# Production-style overrides for a dedicated Linux host, CPU only (x86-64 or ARM64).
 #
-#   sudo deploy/host-setup.sh                       # once: kernel settings, checks
+#   sudo deploy/host-setup.sh                       # once: kernel settings, checks, NVMe
 #   docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml up -d --build
+#   (+ -f deploy/docker-compose.gpu.yml on a host with an NVIDIA GPU)
 #
 # ScyllaDB: production mode (no developer/overprovisioned mode), pinned to its own cores,
 # host networking (no Docker NAT: shard-aware routing works, lower latency), data on a
-# host directory that should be XFS on NVMe. The runner is pinned to the remaining cores
-# and gets the GPU. Size everything with the variables below (defaults: a 32-core host).
+# host directory that should be XFS on NVMe. The runner (Rust worker + Laya on CPU) is
+# pinned to the remaining cores. Defaults size an AWS i8g.4xlarge (Graviton4: 16 cores,
+# 128 GiB, local NVMe): ScyllaDB 8 cores / 64 GB, runner 8 cores.
 services:
   scylla:
     network_mode: host
     ports: !reset []
     command: >-
-      --smp ${SCYLLA_SMP:-16} --cpuset ${SCYLLA_CPUSET:-0-15} --memory ${SCYLLA_MEMORY:-96G}
+      --smp ${SCYLLA_SMP:-8} --cpuset ${SCYLLA_CPUSET:-0-7} --memory ${SCYLLA_MEMORY:-64G}
       --overprovisioned 0 --developer-mode 0 --api-address 0.0.0.0
     volumes: !override
       - ${SCYLLA_DATA:-/var/lib/scylla}:/var/lib/scylla
@@ -28,25 +30,22 @@ services:
     build:
       context: .
       args:
-        TORCH_INDEX: ${TORCH_INDEX:-https://download.pytorch.org/whl/cu126}
-    cpuset: ${RUNNER_CPUSET:-16-31}
+        TORCH_INDEX: ${TORCH_INDEX:-https://download.pytorch.org/whl/cpu}
+    cpuset: ${RUNNER_CPUSET:-8-15}
     environment:
       SCYLLA_HOSTS: 127.0.0.1
-      LAYA_DEVICE: ${LAYA_DEVICE:-cuda}
+      LAYA_DEVICE: ${LAYA_DEVICE:-cpu}
       LAYA_MODEL: ${LAYA_MODEL:-convaiinnovations/laya}
-      MEMORY: ${MEMORY:-positions}
-      CONCURRENT_GAMES: ${CONCURRENT_GAMES:-256}
-      LAYA_BATCH: ${LAYA_BATCH:-128}
+      # ntuple: memory makes nearly every decision, ScyllaDB + the Rust worker set the pace.
+      # positions: Laya makes nearly every decision; on CPU that is ~10-20 per second.
+      MEMORY: ${MEMORY:-ntuple}
+      CONCURRENT_GAMES: ${CONCURRENT_GAMES:-16}
+      LAYA_BATCH: ${LAYA_BATCH:-32}
+      # Laya's torch threads; the rest of RUNNER_CPUSET is left to the Rust worker.
+      OMP_NUM_THREADS: ${LAYA_THREADS:-4}
     volumes:
       - hf-cache:/root/.cache/huggingface
       - ./models:/app/models            # fine-tuned checkpoints, e.g. LAYA_MODEL=models/laya-2048
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
 
   prometheus:
     volumes: !override
