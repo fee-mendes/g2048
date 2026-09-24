@@ -155,11 +155,12 @@ class LayaTrainer:
                     log(f"step {done}/{steps} loss {run_loss / log_every:.3f} ({time.time() - t0:.0f}s)")
                     run_loss = 0.0
 
-    def save(self, out, meta=None):
+    def save(self, out, meta=None, half=True):
         """Write a checkpoint folder that laya.load(out) accepts: the hub snapshot's
-        config/tokenizer/encoder config + the current weights. The copied config's
-        out-of-range calibration temperatures are clamped (no load-time warning).
-        Written next to `out` first, then moved into place."""
+        config/tokenizer/encoder config + the current weights, in fp16 by default
+        (~800 MB instead of 1.6 GB, same play: laya.load converts them back). The
+        copied config's out-of-range calibration temperatures are clamped (no load-time
+        warning). Written next to `out` first, then moved into place."""
         from safetensors.torch import save_file
         snap = glob.glob(os.path.expanduser(
             "~/.cache/huggingface/hub/models--convaiinnovations--laya/snapshots/*/"))[0]
@@ -175,8 +176,10 @@ class LayaTrainer:
         with open(cfg_path, "w") as fh:
             json.dump(cfg, fh)
         self.model.eval()
-        save_file({k: v.detach().cpu().contiguous() for k, v in self.model.state_dict().items()},
-                  os.path.join(tmp, "model.safetensors"))
+        weights = {k: v.detach().cpu().contiguous() for k, v in self.model.state_dict().items()}
+        if half:
+            weights = {k: (v.half() if v.is_floating_point() else v) for k, v in weights.items()}
+        save_file(weights, os.path.join(tmp, "model.safetensors"))
         self.model.train()
         if meta is not None:
             with open(os.path.join(tmp, "distill.json"), "w") as fh:
