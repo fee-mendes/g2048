@@ -40,6 +40,11 @@ impl Features {
         Features { index }
     }
 
+    /// (tuple id, board cells read) for every tuple x distinct symmetry, in feature order.
+    pub fn cells(&self) -> &[(i8, Vec<usize>)] {
+        &self.index
+    }
+
     pub fn count(&self) -> usize {
         self.index.len()
     }
