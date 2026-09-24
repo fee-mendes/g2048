@@ -136,6 +136,23 @@ The main lessons:
   corrects and per-pattern averages don't.
 - Concurrent learning needs averaged updates.
 
+### Looking ahead (`scripts/search_bench.py`)
+
+The runner picks moves one ply deep. The best 2048 programs also search: they
+average over the possible tile spawns and take the best reply (expectimax).
+Using the same teacher weights, with no retraining:
+
+| search | games | avg score | median | 1024 / 2048 / 4096 / 8192 | patterns per decision | time per decision (Python) |
+|---|---|---|---|---|---|---|
+| 1-ply (runner) | 60 | 23,664 | 24,724 | 92% / 53% / 5% / 0% | 88 | 0.05 ms |
+| 2-ply expectimax | 60 | 47,637 | 50,410 | 98% / 90% / 53% / 2% | 602 | 2 ms |
+| 3-ply expectimax | 20 | 58,673 | 60,204 | 100% / 95% / 75% / 0% | 2,719 | 85 ms |
+
+For reference, published 2022 results (much larger networks, far longer
+training, deeper search) reach 16384 in >95% of games. 2-ply would need ~600
+pattern weights per decision, which only works in the runner with a per-worker
+weight cache kept in sync with ScyllaDB.
+
 ## Measured
 
 A live run from an empty table on a shared laptop (Apple M-series, 12 cores;
