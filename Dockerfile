@@ -1,3 +1,11 @@
+# Stage 1: the Rust game worker.
+FROM rust:1.92-slim AS worker
+WORKDIR /src
+COPY worker-rs/Cargo.toml worker-rs/Cargo.lock* ./
+COPY worker-rs/src src
+RUN cargo build --release
+
+# Stage 2: the Python main process (dashboard, Laya, metrics) + the worker binary.
 FROM python:3.12-slim
 WORKDIR /app
 # CPU-only torch keeps the image small; for NVIDIA GPUs use a CUDA base image and the default torch wheel.
@@ -8,5 +16,6 @@ COPY engine engine
 COPY loop loop
 COPY scripts scripts
 COPY web web
+COPY --from=worker /src/target/release/g2048-worker worker-rs/target/release/g2048-worker
 EXPOSE 8048
 CMD ["python", "-m", "loop.runner"]

@@ -9,4 +9,9 @@ if [ ! -x .venv/bin/python ]; then
   uv venv -q .venv --python 3.12 2>/dev/null || python3 -m venv .venv
   .venv/bin/python -m pip install -q -r requirements.txt 2>/dev/null || uv pip install -q --python .venv/bin/python -r requirements.txt
 fi
+# Build the Rust game worker if a Rust toolchain is available (no-op when up to date);
+# without it, the runner falls back to the Python worker.
+if command -v cargo >/dev/null; then
+  cargo build --release --quiet --manifest-path worker-rs/Cargo.toml
+fi
 exec .venv/bin/python -m loop.runner

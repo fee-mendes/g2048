@@ -1,0 +1,23 @@
+[package]
+name = "g2048-worker"
+version = "0.1.0"
+edition = "2021"
+description = "2048 decision-loop game worker: plays games, reads/writes n-tuple weights in ScyllaDB, asks the Python main process for Laya decisions"
+
+[[bin]]
+name = "g2048-worker"
+path = "src/main.rs"
+
+[dependencies]
+scylla = "1.9"
+tokio = { version = "1", features = ["full"] }
+futures = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rand = { version = "0.8", features = ["small_rng"] }
+anyhow = "1"
+async-trait = "0.1"
+
+[profile.release]
+debug = false
+lto = "thin"

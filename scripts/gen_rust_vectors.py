@@ -1,0 +1,66 @@
+"""Golden test vectors from the Python implementation, for the Rust worker's tests
+(worker-rs/tests/parity.rs). Regenerate after changing engine/ or loop/policy.py:
+
+    python -m scripts.gen_rust_vectors > worker-rs/tests/vectors.json
+"""
+import json
+import random
+
+from engine.canonical import INV_MOVE_MAP, MOVE_MAP, PERMS, canonical, transform
+from engine.game2048 import MOVES, Game, slide
+from engine.ntuple import Features
+from loop.memory import flush_steps
+from loop.metrics import lat_index
+from loop.policy import PolicyConfig, td_increments
+
+rng = random.Random(7)
+boards = []
+for _ in range(300):
+    g = Game(seed=rng.random())
+    for _ in range(rng.randrange(0, 400)):
+        lm = g.legal_moves()
+        if not lm:
+            break
+        g.play(rng.choice(lm))
+    boards.append(list(g.board))
+boards.append([15, 14, 13, 12] + [0] * 12)
+boards.append([16, 17, 1, 1] + [0] * 12)  # exponents above 15 are capped in patterns
+
+f44, f46 = Features("4x4"), Features("4x6")
+out = {
+    "perms": [list(p) for p in PERMS],
+    "move_map": MOVE_MAP,
+    "inv_move_map": INV_MOVE_MAP,
+    "boards": [],
+    "td": [],
+    "flush": [],
+    "lat": [],
+}
+for b in boards:
+    key, sym = canonical(b)
+    out["boards"].append({
+        "board": b,
+        "slides": {m: list(slide(b, m)) for m in MOVES},
+        "f44": [list(f) for f in f44(b)],
+        "f46": [list(f) for f in f46(b)],
+        "canonical": [key, sym],
+        "transform_sym": transform(b, sym),
+    })
+for _ in range(200):
+    feats = [(rng.randrange(4), rng.randrange(1 << 16)) for _ in range(rng.randrange(1, 40))]
+    feats += feats[:rng.randrange(0, 5)]
+    cfg = PolicyConfig(alpha=rng.choice([0.1, 0.5, 1.0]), scale=rng.choice([1000, 100]))
+    old, target = rng.uniform(-500, 5000), rng.uniform(-500, 5000)
+    inc = td_increments(feats, old, target, 32, cfg)
+    out["td"].append({"features": [list(f) for f in feats], "old": old, "target": target,
+                      "alpha": cfg.alpha, "scale": cfg.scale,
+                      "increments": [[t, p, d] for (t, p), d in sorted(inc.items())]})
+for _ in range(200):
+    batch = {(0, i): [rng.randrange(-100000, 100000), rng.randrange(1, 30)] for i in range(5)}
+    w = rng.randrange(1, 9)
+    steps = flush_steps(batch, w)
+    out["flush"].append({"writers": w, "batch": [[p, s, n] for (_, p), (s, n) in batch.items()],
+                         "steps": [steps[(0, p)] for (_, p) in batch]})
+for s in [0, 1e-6, 1e-5, 1.2e-5, 5e-4, 1e-3, 0.0123, 0.5, 3.0, 100.0]:
+    out["lat"].append([s, lat_index(s)])
+print(json.dumps(out))

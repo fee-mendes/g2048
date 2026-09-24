@@ -29,6 +29,7 @@ from loop.metrics import Aggregator, PromCollector
 log = logging.getLogger("runner")
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
+RUST_WORKER = ROOT / "worker-rs" / "target" / "release" / "g2048-worker"
 
 
 def env(name, default, cast=str):
@@ -37,8 +38,17 @@ def env(name, default, cast=str):
 
 class Main:
     def __init__(self):
-        self.n_procs = env("RUNNER_PROCS", max(1, min(8, (os.cpu_count() or 2) // 2)), int)
-        self.target_games = env("CONCURRENT_GAMES", 60, int)
+        # Game workers: the Rust worker (worker-rs/, one multi-threaded process) when it is
+        # built, else Python worker processes (loop/worker.py). WORKER=rust|python forces one.
+        kind = os.environ.get("WORKER", "auto")
+        if kind == "auto":
+            kind = "rust" if RUST_WORKER.exists() else "python"
+        self.worker_kind = kind
+        default_procs = 1 if kind == "rust" else max(1, min(8, (os.cpu_count() or 2) // 2))
+        self.n_procs = env("RUNNER_PROCS", default_procs, int)
+        # Rust: ~1.4k decisions/s saturates a laptop ScyllaDB node from ~16 games on; more
+        # games only add queueing latency. Python workers need more games to keep busy.
+        self.target_games = env("CONCURRENT_GAMES", 12 if self.worker_kind == "rust" else 60, int)
         self.n_spotlight = env("SPOTLIGHT_GAMES", 6, int)
         self.agg = Aggregator()
         self.decider = make_decider(on_batch=self.agg.laya_batch)
@@ -56,8 +66,9 @@ class Main:
     # --- workers ----------------------------------------------------------------
     def spawn_workers(self, port):
         env_ = {**os.environ, "RUNNER_PROCS": str(self.n_procs)}
-        self.procs = [subprocess.Popen([sys.executable, "-m", "loop.worker", str(i), str(port)],
-                                       cwd=ROOT, env=env_) for i in range(self.n_procs)]
+        cmd = [str(RUST_WORKER)] if self.worker_kind == "rust" else [sys.executable, "-m", "loop.worker"]
+        self.procs = [subprocess.Popen(cmd + [str(i), str(port)], cwd=ROOT, env=env_)
+                      for i in range(self.n_procs)]
 
     def send(self, w, msg):
         w.write((json.dumps(msg, separators=(",", ":")) + "\n").encode())
@@ -141,6 +152,7 @@ class Main:
                 "tuples": env("TUPLES", "4x4"), "alpha": env("ALPHA", 0.1, float),
                 "epsilon": env("EPSILON", 0.0, float), "concurrency": self.target_games,
                 "procs": self.n_procs, "workers": len(self.workers), "paused": self.paused,
+                "worker_kind": self.worker_kind,
                 "workers_busy": sum(1 for h in self.health.values() if h["decisions"] > 0),
                 "health": self.health,
                 "laya_cache_hits": self.decider.cache_hits,
@@ -263,8 +275,8 @@ class Main:
         asyncio.create_task(self.ticker())
         asyncio.create_task(self.scrape_server())
         await self.decider.start()
-        log.info("decider %s; %d worker processes, %d games", self.decider.status, self.n_procs,
-                 self.target_games)
+        log.info("decider %s; %d %s worker process(es), %d games", self.decider.status, self.n_procs,
+                 self.worker_kind, self.target_games)
         self.distribute()
         await asyncio.Event().wait()
 

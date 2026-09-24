@@ -7,7 +7,7 @@
 services:
   scylla:
     image: scylladb/scylla:2026.3.1
-    command: --smp 2 --memory 4G --overprovisioned 1 --developer-mode 1 --api-address 0.0.0.0
+    command: --smp 4 --memory 4G --overprovisioned 1 --developer-mode 1 --api-address 0.0.0.0
     ports:
       - "9042:9042"
       - "19042:19042" # shard-aware port
@@ -27,7 +27,6 @@ services:
         condition: service_healthy
     environment:
       SCYLLA_HOSTS: scylla
-      CONCURRENT_GAMES: ${CONCURRENT_GAMES:-60}
       TUPLES: ${TUPLES:-4x4}
       DECIDER: ${DECIDER:-laya}
       LAYA_DEVICE: ${LAYA_DEVICE:-cpu}

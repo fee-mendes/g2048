@@ -294,7 +294,7 @@ function render() {
   }
   const s = status;
   document.getElementById('pills').innerHTML = [
-    ['decider', s.decider_status], ['n-tuple', s.tuples], ['α', s.alpha], ['ScyllaDB', s.scylla], ...(s.procs ? [['workers busy', `${s.workers_busy ?? '–'}/${s.procs}`]] : []),
+    ['decider', s.decider_status], ['n-tuple', s.tuples], ['α', s.alpha], ['ScyllaDB', s.scylla], ...(s.procs ? [['workers', `${s.worker_kind ?? ''} ${s.workers_busy ?? '–'}/${s.procs} busy`]] : []),
     ...(s.paused ? [['state', 'paused']] : [])].map(([k, v]) => `<span class="pill">${k} <b>${v ?? '–'}</b></span>`).join('');
   document.getElementById('pause').textContent = s.paused ? 'Resume' : 'Pause';
 }
