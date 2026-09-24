@@ -16,7 +16,7 @@ use crate::positions::{position_key, Positions};
 use crate::ntuple::{Feature, Features};
 use crate::policy::{choose, coverage, td_increments, value, Config, Opt, Path};
 use crate::search::{expand, Expansion};
-use crate::stats::WorkerStats;
+use crate::stats::{Latency, WorkerStats};
 use anyhow::{anyhow, Result};
 use rand::rngs::SmallRng;
 use rand::{Rng, SeedableRng};
@@ -53,6 +53,7 @@ pub struct Worker {
     positions: Option<Arc<Positions>>,
     epsilon_positions: f64,
     stats: Arc<Mutex<WorkerStats>>,
+    lat: Arc<Latency>,
     tx: mpsc::UnboundedSender<String>,
     laya: Mutex<HashMap<u64, oneshot::Sender<Result<LayaAnswer>>>>,
     next_id: AtomicU64,
@@ -359,7 +360,7 @@ impl Worker {
                 }
             }
             "flush" => {
-                let mut m = self.stats.lock().unwrap().flush();
+                let mut m = self.stats.lock().unwrap().flush(&self.lat);
                 m.insert("op".into(), json!("stats"));
                 m.insert("wid".into(), json!(self.wid));
                 m.insert("active".into(), json!(self.active()));
@@ -388,12 +389,13 @@ impl Worker {
 
 pub async fn run(wid: u32, port: u16) -> Result<()> {
     let stats = Arc::new(Mutex::new(WorkerStats::default()));
+    let lat = Arc::new(Latency::default());
     let (memory, positions) = if std::env::var("MEMORY").as_deref() == Ok("ntuple") {
-        let m = Arc::new(Memory::connect(stats.clone(), env("RUNNER_PROCS", 1)).await?);
+        let m = Arc::new(Memory::connect(lat.clone(), env("TOTAL_WRITERS", env("RUNNER_PROCS", 1u32))).await?);
         tokio::spawn(m.clone().flusher());
         (Some(m), None)
     } else {
-        (None, Some(Arc::new(Positions::connect(stats.clone()).await?)))
+        (None, Some(Arc::new(Positions::connect(lat.clone()).await?)))
     };
 
     let stream = TcpStream::connect(("127.0.0.1", port)).await?;
@@ -423,6 +425,7 @@ pub async fn run(wid: u32, port: u16) -> Result<()> {
         positions,
         epsilon_positions: env("EPSILON", 0.05),
         stats,
+        lat,
         tx,
         laya: Mutex::new(HashMap::new()),
         next_id: AtomicU64::new(0),

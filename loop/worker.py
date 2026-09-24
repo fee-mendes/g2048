@@ -44,7 +44,7 @@ class Worker:
         self.spot_delay = env("SPOTLIGHT_DELAY_MS", 25, float) / 1000   # 0: full speed, ~10 frames/s
         self.stats = WorkerStats()
         self.memory = Memory(on_read=self.stats.read, on_write=self.stats.write,
-                             writers=env("RUNNER_PROCS", 1, int))
+                             writers=env("TOTAL_WRITERS", env("RUNNER_PROCS", 1, int), int))
         self.rng = random.Random()
         self.games = {}                 # slot -> task
         self.running = asyncio.Event()

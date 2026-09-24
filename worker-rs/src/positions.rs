@@ -10,14 +10,14 @@
 use crate::canonical::{canonical, transform};
 use crate::game::Board;
 use crate::memory::connect_session;
-use crate::stats::WorkerStats;
+use crate::stats::Latency;
 use anyhow::Result;
 use futures::future::join_all;
 use scylla::client::session::Session;
 use scylla::statement::prepared::PreparedStatement;
 use scylla::value::Counter;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Instant;
 use tokio::sync::Semaphore;
 
@@ -44,11 +44,11 @@ pub struct Positions {
     q_read: PreparedStatement,
     q_write: PreparedStatement,
     write_sem: Semaphore,
-    stats: Arc<Mutex<WorkerStats>>,
+    lat: Arc<Latency>,
 }
 
 impl Positions {
-    pub async fn connect(stats: Arc<Mutex<WorkerStats>>) -> Result<Positions> {
+    pub async fn connect(lat: Arc<Latency>) -> Result<Positions> {
         let session = connect_session().await?;
         let q_read = session.prepare("SELECT move, plays, score FROM g2048.positions WHERE board = ?").await?;
         let mut q_write = session
@@ -60,7 +60,7 @@ impl Positions {
             q_read,
             q_write,
             write_sem: Semaphore::new(crate::memory::env("WRITE_CONCURRENCY", "128").parse().unwrap_or(128)),
-            stats,
+            lat,
         })
     }
 
@@ -68,7 +68,7 @@ impl Positions {
     pub async fn read(&self, key: i64) -> HashMap<usize, (i64, i64)> {
         let t = Instant::now();
         let res = self.session.execute_unpaged(&self.q_read, (key,)).await;
-        self.stats.lock().unwrap().read(t.elapsed().as_secs_f64(), res.is_ok());
+        self.lat.read(t.elapsed().as_secs_f64(), res.is_ok());
         let mut out = HashMap::new();
         if let Ok(Ok(rows)) = res.map(|r| r.into_rows_result()) {
             if let Ok(iter) = rows.rows::<(i8, Option<Counter>, Option<Counter>)>() {
@@ -91,7 +91,7 @@ impl Positions {
             let t = Instant::now();
             let future = Counter((final_score - before) as i64);
             let res = self.session.execute_unpaged(&self.q_write, (future, key, MOVE_TO_ENUM[cm])).await;
-            self.stats.lock().unwrap().write(t.elapsed().as_secs_f64(), res.is_ok());
+            self.lat.write(t.elapsed().as_secs_f64(), res.is_ok());
         }))
         .await;
     }

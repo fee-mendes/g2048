@@ -104,6 +104,28 @@ run the runner on a second instance (`SCYLLA_HOSTS=<db private IP>`), so the
 load generator doesn't share the database's CPUs. For a multi-node cluster,
 list all nodes in `SCYLLA_HOSTS` and set `SCYLLA_RF=3`.
 
+### Pushing ScyllaDB harder
+
+In pattern mode the table is at most 262k small rows, so it sits entirely in
+ScyllaDB's cache and every read is a cheap cache hit. One 8-core client runs
+out before 8 shards do. To load ScyllaDB properly:
+1. **Give ScyllaDB the whole database instance** and run no runner there:
+   `SCYLLA_SMP=16 SCYLLA_CPUSET=0-15 SCYLLA_MEMORY=112G docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml up -d scylla prometheus grafana`
+2. **Run load generators on other instances** (same repo, `deploy/docker-compose.loadgen.yml`):
+   game workers only, no Laya, pointed at the database's private IP. Every
+   decision reads ~80 rows (`SEARCH_DEPTH=1 WEIGHT_TTL_MS=0`), and learning
+   writes counter increments.
+   ```bash
+   SCYLLA_HOSTS=<db private IP> TOTAL_WRITERS=<processes on all load hosts> CONCURRENT_GAMES=128 \
+     docker compose -f docker-compose.yml -f deploy/docker-compose.loadgen.yml up -d --build --no-deps runner
+   ```
+   Add instances (and raise `TOTAL_WRITERS` to match) until ScyllaDB's reactor
+   utilization or p99 moves. Each load generator has its own dashboard on
+   `:8048` with its own throughput, and ScyllaDB's server-side latency.
+3. **Per client:** `CONCURRENT_GAMES` (requests in flight), `RUNNER_PROCS`
+   (worker processes), `SCYLLA_CONNECTIONS_PER_SHARD` (default 1; 2–4 lets
+   one client keep more requests in flight per shard).
+
 ## Memory modes
 
 `MEMORY=positions` (default) stores **whole boards**:
@@ -457,6 +479,8 @@ model when memory is new) and the ScyllaDB schema don't change.
 | `LAYA_DEVICE` | auto | `cuda`, `mps` or `cpu` |
 | `LAYA_BATCH` / `LAYA_FLUSH_MS` | `64` / `10` | micro-batch size and max wait |
 | `WRITE_CONCURRENCY` | `128` | in-flight counter updates per worker |
+| `SCYLLA_CONNECTIONS_PER_SHARD` | `1` | Rust worker connections per ScyllaDB shard |
+| `TOTAL_WRITERS` | `RUNNER_PROCS` | worker processes writing pattern increments across all hosts |
 | `SPOTLIGHT_GAMES` / `SPOTLIGHT_DELAY_MS` | `6` / `25` | games shown on the dashboard and their per-move delay (0 = full speed); switchable live on the dashboard |
 | `PORT` | `8048` | dashboard, websocket and `/metrics` |
 

@@ -1,0 +1,30 @@
+# Extra load generators: game workers on other instances, pointed at the ScyllaDB host.
+# No Laya (DECIDER=random: pattern memory only needs it for the first seconds), no ScyllaDB.
+#
+#   SCYLLA_HOSTS=<ScyllaDB host private IP> TOTAL_WRITERS=<worker processes on all hosts> \
+#     docker compose -f docker-compose.yml -f deploy/docker-compose.loadgen.yml up -d --build --no-deps runner
+#
+# The ScyllaDB host's security group must allow 9042 + 19042 (CQL, shard-aware) and 9180
+# (server-side metrics for the dashboard) from these instances.
+services:
+  runner:
+    network_mode: host
+    ports: !reset []
+    depends_on: !reset {}
+    build:
+      context: .
+      args:
+        TORCH_INDEX: https://download.pytorch.org/whl/cpu
+    environment:
+      SCYLLA_HOSTS: ${SCYLLA_HOSTS:?set SCYLLA_HOSTS to the ScyllaDB host private IP}
+      DECIDER: random
+      MEMORY: ntuple
+      SEARCH_DEPTH: ${SEARCH_DEPTH:-1}
+      WEIGHT_TTL_MS: ${WEIGHT_TTL_MS:-0}
+      CONCURRENT_GAMES: ${CONCURRENT_GAMES:-64}
+      RUNNER_PROCS: ${RUNNER_PROCS:-1}
+      # Learning steps are split across every writer on every host (averaged increments
+      # from N independent writers would otherwise add up to N steps and diverge).
+      TOTAL_WRITERS: ${TOTAL_WRITERS:-1}
+      SCYLLA_CONNECTIONS_PER_SHARD: ${SCYLLA_CONNECTIONS_PER_SHARD:-2}
+      SPOTLIGHT_GAMES: ${SPOTLIGHT_GAMES:-0}

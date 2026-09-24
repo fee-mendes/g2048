@@ -13,11 +13,12 @@
 
 use crate::ntuple::Feature;
 use crate::policy::flush_step;
-use crate::stats::WorkerStats;
+use crate::stats::Latency;
 use anyhow::Result;
 use async_trait::async_trait;
 use futures::future::join_all;
 use scylla::client::execution_profile::ExecutionProfile;
+use scylla::client::PoolSize;
 use scylla::client::session::Session;
 use scylla::client::session_builder::SessionBuilder;
 use scylla::errors::TranslationError;
@@ -29,6 +30,7 @@ use scylla::statement::Consistency;
 use scylla::value::Counter;
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
@@ -74,9 +76,13 @@ pub async fn connect_session() -> Result<Session> {
         .retry_policy(Arc::new(FallthroughRetryPolicy))
         .request_timeout(Some(Duration::from_secs(5)))
         .build();
+    // Connections per shard: 1 is ScyllaDB's recommendation; more lets one client keep
+    // more requests in flight per core when pushing throughput.
+    let per_shard: usize = env("SCYLLA_CONNECTIONS_PER_SHARD", "1").parse().unwrap_or(1).max(1);
     let mut b = SessionBuilder::new()
         .known_nodes(hosts.iter().map(|h| if h.contains(':') { h.clone() } else { format!("{h}:9042") }))
-        .default_execution_profile_handle(profile.into_handle());
+        .default_execution_profile_handle(profile.into_handle())
+        .pool_size(PoolSize::PerShard(NonZeroUsize::new(per_shard).unwrap()));
     if hosts.len() == 1 && (hosts[0] == "127.0.0.1" || hosts[0] == "localhost") {
         b = b.address_translator(Arc::new(ToContactPoint("127.0.0.1".parse()?)));
     }
@@ -95,11 +101,11 @@ pub struct Memory {
     pending: Mutex<HashMap<Feature, (i64, u32)>>,
     writers: u32,
     write_sem: Semaphore,
-    stats: Arc<Mutex<WorkerStats>>,
+    lat: Arc<Latency>,
 }
 
 impl Memory {
-    pub async fn connect(stats: Arc<Mutex<WorkerStats>>, writers: u32) -> Result<Memory> {
+    pub async fn connect(lat: Arc<Latency>, writers: u32) -> Result<Memory> {
         let session = connect_session().await?;
         // The schema is created by the Python main process before workers start.
         let q_read = session.prepare("SELECT weight FROM g2048.ntuple WHERE tuple = ? AND pattern = ?").await?;
@@ -115,7 +121,7 @@ impl Memory {
             pending: Mutex::new(HashMap::new()),
             writers: writers.max(1),
             write_sem: Semaphore::new(env("WRITE_CONCURRENCY", "128").parse().unwrap_or(128)),
-            stats,
+            lat,
         })
     }
 
@@ -123,7 +129,7 @@ impl Memory {
     async fn read(&self, f: Feature) -> Result<Option<i64>> {
         let t = Instant::now();
         let res = self.session.execute_unpaged(&self.q_read, f).await;
-        self.stats.lock().unwrap().read(t.elapsed().as_secs_f64(), res.is_ok());
+        self.lat.read(t.elapsed().as_secs_f64(), res.is_ok());
         let row = res?.into_rows_result()?.maybe_first_row::<(Option<Counter>,)>()?;
         Ok(row.and_then(|(c,)| c).map(|c| c.0))
     }
@@ -213,6 +219,6 @@ impl Memory {
         let _permit = self.write_sem.acquire().await.unwrap();
         let start = Instant::now();
         let res = self.session.execute_unpaged(&self.q_write, (Counter(step), t, p)).await;
-        self.stats.lock().unwrap().write(start.elapsed().as_secs_f64(), res.is_ok());
+        self.lat.write(start.elapsed().as_secs_f64(), res.is_ok());
     }
 }
