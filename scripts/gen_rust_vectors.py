@@ -60,8 +60,9 @@ for _ in range(200):
 for _ in range(200):
     batch = {(0, i): [rng.randrange(-100000, 100000), rng.randrange(1, 30)] for i in range(5)}
     w = rng.randrange(1, 9)
-    steps = flush_steps(batch, w)
-    out["flush"].append({"writers": w, "batch": [[p, s, n] for (_, p), (s, n) in batch.items()],
+    cap = rng.choice([1, 4, 16, 64])
+    steps = flush_steps(batch, w, cap)
+    out["flush"].append({"writers": w, "cap": cap, "batch": [[p, s, n] for (_, p), (s, n) in batch.items()],
                          "steps": [steps[(0, p)] for (_, p) in batch]})
 # 2-ply expectimax values (scripts/search_bench.py) under random weights.
 import scripts.search_bench as sb

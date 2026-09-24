@@ -82,7 +82,8 @@ def main(a):
                     else:
                         div = {"procs": W, "none": 1, "touched": touched[f],
                                "local": min(W, pn[f])}[a.divide]
-                        step = round(d / (pn[f] * div))
+                        # --cap K: the averaged step counts min(n, K) times (1 = pure average)
+                        step = round(d / (pn[f] * div) * min(pn[f], a.cap))
                     w[f] = w.get(f, 0) + step
                 ps.clear()
                 pn.clear()
@@ -95,6 +96,7 @@ if __name__ == "__main__":
     ap.add_argument("--combine", default="mean", choices=["sum", "mean"])
     ap.add_argument("--alpha", type=float, default=0.1)
     ap.add_argument("--writers", type=int, default=1)
+    ap.add_argument("--cap", type=int, default=1, help="averaged step x min(touches, cap)")
     ap.add_argument("--divide", default="procs", choices=["procs", "none", "touched", "local"])
     ap.add_argument("--games", type=int, default=6000)
     ap.add_argument("--every", type=int, default=1000)

@@ -19,6 +19,7 @@ services:
       SCYLLA_HOSTS: ${SCYLLA_HOSTS:?set SCYLLA_HOSTS to the ScyllaDB host private IP}
       DECIDER: random
       MEMORY: ntuple
+      LEARN_CAP: ${LEARN_CAP:-16}
       SEARCH_DEPTH: ${SEARCH_DEPTH:-1}
       WEIGHT_TTL_MS: ${WEIGHT_TTL_MS:-0}
       CONCURRENT_GAMES: ${CONCURRENT_GAMES:-64}

@@ -86,7 +86,8 @@ pub fn td_increments(features: &[Feature], old: f64, target: f64, n_features: us
     inc
 }
 
-/// Averaged increment per pattern, divided by min(writers, local touches).
-pub fn flush_step(total: i64, n: u32, writers: u32) -> i64 {
-    (total as f64 / (n as u64 * writers.min(n) as u64) as f64).round_ties_even() as i64
+/// Averaged increment per pattern, divided by min(writers, local touches), counted
+/// min(touches, cap) times (see loop/memory.py::flush_steps for why).
+pub fn flush_step(total: i64, n: u32, writers: u32, cap: u32) -> i64 {
+    (total as f64 / (n as u64 * writers.min(n) as u64) as f64 * n.min(cap) as f64).round_ties_even() as i64
 }

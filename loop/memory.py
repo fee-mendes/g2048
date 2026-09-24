@@ -101,19 +101,22 @@ def _done(fut, on_latency, dt, rows, exc, timer):
         fut.set_exception(exc)
 
 
-def flush_steps(batch, writers):
+LEARN_CAP = int(os.environ.get("LEARN_CAP", "16"))
+
+
+def flush_steps(batch, writers, cap=None):
     """One counter increment per pattern from {pattern: [sum of increments, count]}.
 
-    Each pattern gets the average of its increments, divided by min(writers, count):
-    a pattern this worker's games touched many times is likely popular everywhere,
-    so every worker is pushing it and the step is split across all of them; a
-    pattern touched once is likely rare (late-game boards, where the big tiles
-    are made) and keeps its full step. Dividing by `writers` for every pattern
-    starved the rare ones: 10.6k vs 17.6k average score at 3k simulated games,
-    close to dividing by the true number of writers (18.6k), which a worker
-    can't know.
+    The pattern's increments are averaged (concurrent games read the same stale weight
+    and compute near-identical corrections; summing them diverged), divided by
+    min(writers, count) (a pattern touched many times is likely being pushed by every
+    worker), then counted min(count, cap) times: a fast worker makes many moves per
+    flush, and a plain average collapsed them into one step. With 64 games at ~24
+    moves per game per flush, plain averaging reached 7.5k average score after 3k
+    simulated games vs 19.2k with a flush per move; cap 16 reached 18.5k.
     """
-    return {f: round(total / (n * min(writers, n))) for f, (total, n) in batch.items()}
+    cap = LEARN_CAP if cap is None else cap
+    return {f: round(total / (n * min(writers, n)) * min(n, cap)) for f, (total, n) in batch.items()}
 
 
 class Memory:

@@ -44,6 +44,7 @@ services:
       RUNNER_PROCS: ${RUNNER_PROCS:-1}
       # ntuple mode: 2 = expectimax + weight cache; SEARCH_DEPTH=1 WEIGHT_TTL_MS=0 = every
       # decision reads its ~80 patterns from ScyllaDB (the heaviest read load).
+      LEARN_CAP: ${LEARN_CAP:-16}
       SEARCH_DEPTH: ${SEARCH_DEPTH:-2}
       WEIGHT_TTL_MS: ${WEIGHT_TTL_MS:-1000}
       SPOTLIGHT_GAMES: ${SPOTLIGHT_GAMES:-6}

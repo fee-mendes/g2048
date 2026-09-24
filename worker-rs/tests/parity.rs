@@ -100,8 +100,9 @@ fn td_increments_match() {
 fn flush_steps_match() {
     for case in vectors()["flush"].as_array().unwrap() {
         let w = case["writers"].as_u64().unwrap() as u32;
+        let cap = case["cap"].as_u64().unwrap() as u32;
         for (b, want) in case["batch"].as_array().unwrap().iter().zip(case["steps"].as_array().unwrap()) {
-            let step = flush_step(b[1].as_i64().unwrap(), b[2].as_u64().unwrap() as u32, w);
+            let step = flush_step(b[1].as_i64().unwrap(), b[2].as_u64().unwrap() as u32, w, cap);
             assert_eq!(step, want.as_i64().unwrap(), "{b:?} writers {w}");
         }
     }

@@ -239,7 +239,11 @@ writes the **average** correction per pattern. It then divides that by
 min(workers, how many of its own games touched the pattern this flush).
 Popular patterns, which every worker is pushing, get split across all of them;
 rare late-game patterns, usually touched by one worker only, keep their full
-step. `scripts/sim_ntuple_concurrent.py` reproduces all of this. At 3,000
+step. Finally the step counts min(touches, `LEARN_CAP`=16) times: on a fast
+host each game makes many moves per flush, and a plain average collapsed
+them into one step (64 games at ~24 moves per flush: 7.5k average after 3k
+simulated games, vs 19.2k with a flush per move and 18.5k with the cap).
+`scripts/sim_ntuple_concurrent.py` reproduces all of this. At 3,000
 simulated games, with 60 games on 6 writers:
 
 | increments per pattern | avg score | 1024 / 2048 |
@@ -472,6 +476,7 @@ model when memory is new) and the ScyllaDB schema don't change.
 | `ALPHA` | `0.1` | TD step size (divided by the 32 patterns) |
 | `WEIGHT_SCALE` | `1000` | weights are stored as round(weight × scale) |
 | `FLUSH_MS` | `100` | how often each worker writes its averaged increments |
+| `LEARN_CAP` | `16` | an averaged pattern step counts min(touches in the flush, cap) times |
 | `MIN_COVERAGE` | `0.5` | below this share of known patterns, ask Laya |
 | `EPSILON` | `0.05` (positions), `0` (ntuple) | positions: chance Laya tries an unrecorded move on a known board; ntuple: random-move rate |
 | `DECIDER` | `laya` | `laya` or `random` (no model) |

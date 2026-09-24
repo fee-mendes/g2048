@@ -100,7 +100,9 @@ def test_flush_steps_average_and_split_by_local_touches():
     batch = {(0, 1): [600, 1],      # touched once: likely rare, full averaged step
              (0, 2): [1200, 3],     # 3 touches: average 400, split across 3 writers
              (0, 3): [8000, 20]}    # popular: average 400, split across all 6 writers
-    assert flush_steps(batch, 6) == {(0, 1): 600, (0, 2): 133, (0, 3): 67}
+    assert flush_steps(batch, 6, cap=1) == {(0, 1): 600, (0, 2): 133, (0, 3): 67}
+    # counted min(touches, cap) times: 3 touches -> x3; 20 touches, cap 16 -> x16
+    assert flush_steps(batch, 6, cap=16) == {(0, 1): 600, (0, 2): 400, (0, 3): 1067}
 
 
 def test_position_encoding_round_trip_and_symmetry():

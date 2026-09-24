@@ -100,6 +100,7 @@ pub struct Memory {
     q_write: PreparedStatement,
     pending: Mutex<HashMap<Feature, (i64, u32)>>,
     writers: u32,
+    learn_cap: u32,
     write_sem: Semaphore,
     lat: Arc<Latency>,
 }
@@ -120,6 +121,7 @@ impl Memory {
             q_write,
             pending: Mutex::new(HashMap::new()),
             writers: writers.max(1),
+            learn_cap: env("LEARN_CAP", "16").parse().unwrap_or(16).max(1),
             write_sem: Semaphore::new(env("WRITE_CONCURRENCY", "128").parse().unwrap_or(128)),
             lat,
         })
@@ -198,7 +200,7 @@ impl Memory {
             let steps: Vec<(Feature, i64)> = batch
                 .into_iter()
                 .filter_map(|(f, (total, n))| {
-                    let step = flush_step(total, n, self.writers);
+                    let step = flush_step(total, n, self.writers, self.learn_cap);
                     (step != 0).then_some((f, step))
                 })
                 .collect();
