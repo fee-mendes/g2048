@@ -11,3 +11,5 @@ pub mod positions;
 pub mod search;
 pub mod stats;
 pub mod worker;
+pub mod xue;
+pub mod endgame;

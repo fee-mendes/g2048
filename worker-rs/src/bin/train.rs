@@ -485,6 +485,211 @@ fn import(args: &[String]) {
     });
 }
 
+
+// ---------------------------------------------------------------------------------------
+// Restart training: learn V(afterstate) = P(reaching a goal tile) from late-game boards,
+// with no formation or score shaping. Episodes start from saved boards ("PHASE..." lines:
+// 3 fields, then 16 row-major exponents); reward 1 when a tile of rank --goal appears, 0 on
+// death. Every 10th board is held out for evaluation.
+
+fn read_starts(path: &str) -> Vec<Board> {
+    std::fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .filter(|l| l.starts_with("PHASE") || l.starts_with("PRE"))
+        .map(|l| {
+            let f: Vec<u8> = l.split_whitespace().skip(3).map(|x| x.parse().unwrap()).collect();
+            f.try_into().expect("16 cells")
+        })
+        .collect()
+}
+
+fn has(b: &Board, rank: u8) -> bool {
+    b.iter().any(|&e| e == rank)
+}
+
+/// Value of an afterstate for the goal: 1 if it holds the goal tile, else V.
+fn goal_value(net: &Net, after: &Board, goal: u8, buf: &mut Vec<usize>) -> f32 {
+    if has(after, goal) { 1.0 } else { net.value(after, buf) }
+}
+
+/// Expected success of an afterstate with `depth` more of our moves.
+fn goal_chance(net: &Net, after: &Board, goal: u8, depth: u32, buf: &mut Vec<usize>) -> f32 {
+    if has(after, goal) {
+        return 1.0;
+    }
+    if depth == 0 {
+        return net.value(after, buf).clamp(0.0, 1.0);
+    }
+    let empty: Vec<usize> = (0..16).filter(|&i| after[i] == 0).collect();
+    let mut b = *after;
+    let mut total = 0.0;
+    for &i in &empty {
+        for (e, p) in [(1u8, 0.9f32), (2u8, 0.1f32)] {
+            b[i] = e;
+            let mut best = 0f32;
+            for m in 0..4 {
+                let (nx, _) = slide(&b, m);
+                if nx != b {
+                    best = best.max(goal_chance(net, &nx, goal, depth - 1, buf));
+                }
+            }
+            total += p * best;
+        }
+        b[i] = 0;
+    }
+    total / empty.len().max(1) as f32
+}
+
+fn goal_move(net: &Net, b: &Board, goal: u8, depth: u32, buf: &mut Vec<usize>) -> Option<usize> {
+    let mut best: Option<(usize, f32)> = None;
+    for m in 0..4 {
+        let (after, _) = slide(b, m);
+        if after != *b {
+            let v = goal_chance(net, &after, goal, depth - 1, buf);
+            if best.map_or(true, |x| v > x.1) {
+                best = Some((m, v));
+            }
+        }
+    }
+    best.map(|x| x.0)
+}
+
+fn restart(args: &[String]) {
+    let init = arg(args, "--init", "");
+    let net = Arc::new(if init.is_empty() {
+        Net::new(&arg(args, "--tuples", "4x6"), 1)
+    } else {
+        Net::load(&init).unwrap()
+    });
+    let starts = Arc::new(read_starts(&arg(args, "--starts", "")));
+    let train_idx: Arc<Vec<usize>> = Arc::new((0..starts.len()).filter(|i| i % 10 != 0).collect());
+    let goal: u8 = arg(args, "--goal", "11").parse().unwrap();
+    let episodes: u64 = arg(args, "--episodes", "1000000").parse().unwrap();
+    let threads: usize = arg(args, "--threads", "16").parse().unwrap();
+    let alpha: f32 = arg(args, "--alpha", "0.01").parse().unwrap();
+    let every: u64 = arg(args, "--every", "100000").parse().unwrap();
+    let out = arg(args, "--out", "models/restart.bin");
+    let step = alpha / net.cells.len() as f32;
+    eprintln!("restart training: {} starts ({} train), goal rank {goal}, {episodes} episodes, alpha {alpha}", starts.len(), train_idx.len());
+    let done = Arc::new(AtomicU64::new(0));
+    let wins = Arc::new(AtomicU64::new(0));
+    let moves = Arc::new(AtomicU64::new(0));
+    let t0 = Instant::now();
+    let handles: Vec<_> = (0..threads)
+        .map(|tid| {
+            let (net, starts, train_idx, done, wins, moves) =
+                (net.clone(), starts.clone(), train_idx.clone(), done.clone(), wins.clone(), moves.clone());
+            std::thread::spawn(move || {
+                let mut rng = SmallRng::seed_from_u64(tid as u64 * 7919 + 17);
+                let mut buf = Vec::with_capacity(64);
+                loop {
+                    let ep = done.fetch_add(1, Ordering::Relaxed);
+                    if ep >= episodes {
+                        break;
+                    }
+                    let mut g = Game::new(rng.gen());
+                    g.board = starts[train_idx[rng.gen_range(0..train_idx.len())]];
+                    let mut prev: Option<(Vec<usize>, f32)> = None;
+                    let mut n = 0u64;
+                    let won = loop {
+                        // Best move by goal value of the afterstate.
+                        let mut best: Option<(usize, f32, Board)> = None;
+                        for m in 0..4 {
+                            let (after, _) = slide(&g.board, m);
+                            if after != g.board {
+                                let v = goal_value(&net, &after, goal, &mut buf);
+                                if best.as_ref().map_or(true, |x| v > x.1) {
+                                    best = Some((m, v, after));
+                                }
+                            }
+                        }
+                        let Some((m, v, after)) = best else {
+                            if let Some((pf, pv)) = &prev {
+                                net.update(pf, step * (0.0 - pv));
+                            }
+                            break false;
+                        };
+                        if let Some((pf, pv)) = &prev {
+                            net.update(pf, step * (v - pv));
+                        }
+                        if has(&after, goal) {
+                            break true;
+                        }
+                        net.features(&after, &mut buf);
+                        prev = Some((buf.clone(), net.value(&after, &mut buf.clone())));
+                        g.play(m);
+                        n += 1;
+                    };
+                    moves.fetch_add(n, Ordering::Relaxed);
+                    // wins packs (episodes << 32 | wins) of the current report window.
+                    let w = wins.fetch_add((1 << 32) | won as u64, Ordering::Relaxed) + ((1 << 32) | won as u64);
+                    if (ep + 1) % every == 0 {
+                        wins.fetch_sub(w, Ordering::Relaxed);
+                        println!(
+                            "[{:>10}] training success {:.2}% over the last {} ({:.0}s, {:.0} moves/s)",
+                            ep + 1,
+                            100.0 * (w & 0xffff_ffff) as f64 / (w >> 32).max(1) as f64,
+                            w >> 32,
+                            t0.elapsed().as_secs_f64(),
+                            moves.load(Ordering::Relaxed) as f64 / t0.elapsed().as_secs_f64()
+                        );
+                    }
+                }
+            })
+        })
+        .collect();
+    for h in handles {
+        h.join().unwrap();
+    }
+    net.save(&out).unwrap();
+    eprintln!("saved {out}");
+}
+
+/// Success rate of k-ply goal expectimax on the held-out starts (each played --repeat times).
+fn restart_eval(args: &[String]) {
+    let net = Arc::new(Net::load(&arg(args, "--weights", "models/restart.bin")).unwrap());
+    let starts = read_starts(&arg(args, "--starts", ""));
+    let eval: Arc<Vec<Board>> = Arc::new(starts.iter().enumerate().filter(|(i, _)| i % 10 == 0).map(|x| *x.1).collect());
+    let goal: u8 = arg(args, "--goal", "11").parse().unwrap();
+    let depth: u32 = arg(args, "--depth", "2").parse().unwrap();
+    let repeat: usize = arg(args, "--repeat", "10").parse().unwrap();
+    let threads: usize = arg(args, "--threads", "16").parse().unwrap();
+    let n = eval.len() * repeat;
+    let next = Arc::new(AtomicU64::new(0));
+    let wins = Arc::new(AtomicU64::new(0));
+    let handles: Vec<_> = (0..threads)
+        .map(|_| {
+            let (net, eval, next, wins) = (net.clone(), eval.clone(), next.clone(), wins.clone());
+            std::thread::spawn(move || {
+                let mut buf = Vec::with_capacity(64);
+                loop {
+                    let k = next.fetch_add(1, Ordering::Relaxed) as usize;
+                    if k >= n {
+                        break;
+                    }
+                    let mut g = Game::new(1_000_003 * k as u64 + 7);
+                    g.board = eval[k % eval.len()];
+                    while !has(&g.board, goal) {
+                        match goal_move(&net, &g.board, goal, depth, &mut buf) {
+                            Some(m) => {
+                                g.play(m);
+                            }
+                            None => break,
+                        }
+                    }
+                    wins.fetch_add(has(&g.board, goal) as u64, Ordering::Relaxed);
+                }
+            })
+        })
+        .collect();
+    for h in handles {
+        h.join().unwrap();
+    }
+    let w = wins.load(Ordering::Relaxed) as f64 / n as f64;
+    println!("held-out {} boards x {repeat}: success {:.2}% +-{:.2} (depth {depth})", eval.len(), 100.0 * w, 100.0 * (w * (1.0 - w) / n as f64).sqrt());
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(|s| s.as_str()) {
@@ -493,6 +698,8 @@ fn main() {
         Some("dump-laya") => dump_laya(&args),
         Some("dump-escalate") => dump_escalate(&args),
         Some("import") => import(&args),
+        Some("restart") => restart(&args),
+        Some("restart-eval") => restart_eval(&args),
         _ => eprintln!("usage: train (train|eval) [--tuples 4x6] [--stages 4] [--games N] [--out|--weights path] [--depth k]"),
     }
 }

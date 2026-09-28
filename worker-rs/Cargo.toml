@@ -17,7 +17,17 @@ serde_json = "1"
 rand = { version = "0.8", features = ["small_rng"] }
 anyhow = "1"
 async-trait = "0.1"
+memmap2 = "0.9"
+rayon = "1"
 
 [profile.release]
 debug = false
 lto = "thin"
+
+[[bin]]
+name = "xue"
+path = "src/bin/xue.rs"
+
+[[bin]]
+name = "endgame"
+path = "src/bin/endgame.rs"
