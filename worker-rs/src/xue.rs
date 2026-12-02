@@ -11,8 +11,8 @@
 use memmap2::MmapOptions;
 use std::fs::File;
 use std::io::Write;
-use std::sync::atomic::{AtomicPtr, AtomicU16, Ordering::Relaxed};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicPtr, AtomicU16, AtomicU8, Ordering::Relaxed};
+use std::sync::{Arc, OnceLock};
 
 pub const N: usize = 4;
 pub type Cells = [[i32; N]; N];
@@ -431,12 +431,15 @@ impl Search<'_> {
         if let Some(bm) = best_move.as_deref_mut() {
             *bm = -1;
         }
+        let root = best_move.is_some();
+        let mut scores = [i32::MIN; 4];
         for i in 0..4 {
             let mut m = *board;
             if !m.do_move(i) {
                 continue;
             }
             let score = self.try_all_tiles(&m, depth - 1, prob);
+            scores[i] = score;
             if best == self.game_over_score || best < score {
                 best = score;
                 if let Some(bm) = best_move.as_deref_mut() {
@@ -444,8 +447,21 @@ impl Search<'_> {
                 }
             }
         }
+        if root {
+            ROOT_SCORES.with(|c| c.set(scores));
+        }
         best
     }
+}
+
+thread_local! {
+    /// Scores of the four root moves of this thread's last search (i32::MIN = illegal).
+    static ROOT_SCORES: std::cell::Cell<[i32; 4]> = const { std::cell::Cell::new([i32::MIN; 4]) };
+}
+
+/// The four root-move scores of the calling thread's last search (up, left, right, down).
+pub fn last_root_scores() -> [i32; 4] {
+    ROOT_SCORES.with(|c| c.get())
 }
 
 /// Node::Search (BIG_TUPLES build, tuple moves enabled). Returns the heuristic score.
@@ -616,6 +632,8 @@ impl FastSearch<'_> {
         if let Some(bm) = best_move.as_deref_mut() {
             *bm = -1;
         }
+        let root = best_move.is_some();
+        let mut scores = [i32::MIN; 4];
         for i in 0..4 {
             let Some(m) = move_fast(self.r, b, i) else {
                 self.overflow = true;
@@ -625,12 +643,16 @@ impl FastSearch<'_> {
                 continue;
             }
             let score = self.try_all_tiles(m, depth - 1, prob);
+            scores[i as usize] = score;
             if best == self.game_over_score || best < score {
                 best = score;
                 if let Some(bm) = best_move.as_deref_mut() {
                     *bm = i as i32;
                 }
             }
+        }
+        if root {
+            ROOT_SCORES.with(|c| c.set(scores));
         }
         best
     }
@@ -669,10 +691,25 @@ const PAGE: usize = 4096;
 /// Raw TupleMove: bits 0-1 move, bits 2-15 prob (x16000); prob > 16000 = not computed.
 const INVALID: u16 = 0xffff;
 
+/// A remote copy of a table file's chunks (src/endgame_db.rs serves them from ScyllaDB).
+pub trait ChunkSource: Send + Sync {
+    /// Chunk `i`: Ok(None) if the file doesn't have it, Err if it can't be read now.
+    fn fetch(&self, i: usize) -> anyhow::Result<Option<Vec<u16>>>;
+    /// Entries `idx`, read concurrently: None if not stored (or unreadable now).
+    fn entries(&self, idx: &[usize]) -> Vec<Option<u16>>;
+}
+
 pub struct TupleArray {
     size: usize,
     chunks: Vec<AtomicPtr<AtomicU16>>,
     _mapped: Option<memmap2::MmapMut>,
+    /// Chunks are fetched from here on first use instead of being mapped from a file.
+    remote: Option<Arc<dyn ChunkSource>>,
+    /// Per chunk, with `remote`: 1 = fetched (present or not).
+    fetched: Vec<AtomicU8>,
+    /// With `remote`: keep nothing and compute nothing; `Tuple::suggest` reads the
+    /// entries it needs from the source and treats missing ones as no suggestion.
+    pure: bool,
 }
 
 unsafe impl Sync for TupleArray {}
@@ -689,7 +726,44 @@ impl TupleArray {
 
     pub fn new(size: usize) -> Self {
         let chunks = (0..Self::num_chunks(size)).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect();
-        TupleArray { size, chunks, _mapped: None }
+        TupleArray { size, chunks, _mapped: None, remote: None, fetched: Vec::new(), pure: false }
+    }
+
+    /// An array whose chunks are fetched from `remote` on first use. A chunk that can't be
+    /// fetched reads as not computed (the table then computes the entry, as when missing).
+    /// With `cache` off the array is pure: nothing kept, nothing computed (see `pure`).
+    pub fn remote(size: usize, remote: Arc<dyn ChunkSource>, cache: bool) -> Self {
+        if !cache {
+            // Pure: no chunk index at all (get/set are never used).
+            return TupleArray { size, chunks: Vec::new(), _mapped: None, remote: Some(remote), fetched: Vec::new(), pure: true };
+        }
+        let fetched = (0..Self::num_chunks(size)).map(|_| AtomicU8::new(0)).collect();
+        TupleArray { remote: Some(remote), fetched, pure: false, ..Self::new(size) }
+    }
+
+    #[cold]
+    fn fetch(&self, c: usize) -> *mut AtomicU16 {
+        let remote = self.remote.as_ref().unwrap();
+        let Ok(got) = remote.fetch(c) else { return std::ptr::null_mut() };
+        if let Some(v) = got {
+            let fresh: Box<[AtomicU16]> = v.into_iter().map(AtomicU16::new).collect();
+            let fresh = Box::into_raw(fresh) as *mut AtomicU16;
+            if self.chunks[c].compare_exchange(std::ptr::null_mut(), fresh, Relaxed, Relaxed).is_err() {
+                drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(fresh, CHUNK)) });
+            }
+        }
+        self.fetched[c].store(1, Relaxed);
+        self.chunks[c].load(Relaxed)
+    }
+
+    /// Chunk `c`, fetching it first if it is remote and not fetched yet.
+    #[inline]
+    fn chunk(&self, c: usize) -> *mut AtomicU16 {
+        let p = self.chunks[c].load(Relaxed);
+        if p.is_null() && self.remote.is_some() && self.fetched[c].load(Relaxed) == 0 {
+            return self.fetch(c);
+        }
+        p
     }
 
     /// Map an array.h file copy-on-write (like the C++ MAP_PRIVATE + copy on write).
@@ -720,7 +794,7 @@ impl TupleArray {
 
     #[inline]
     pub fn get(&self, i: usize) -> u16 {
-        let p = self.chunks[i / CHUNK].load(Relaxed);
+        let p = self.chunk(i / CHUNK);
         if p.is_null() {
             INVALID
         } else {
@@ -731,7 +805,7 @@ impl TupleArray {
     #[inline]
     pub fn set(&self, i: usize, v: u16) {
         let slot = &self.chunks[i / CHUNK];
-        let mut p = slot.load(Relaxed);
+        let mut p = self.chunk(i / CHUNK);
         if p.is_null() {
             let fresh: Box<[AtomicU16]> = (0..CHUNK).map(|_| AtomicU16::new(INVALID)).collect();
             let fresh = Box::into_raw(fresh) as *mut AtomicU16;
@@ -962,6 +1036,17 @@ impl<S: Spec> Tuple<S> {
         Tuple { moves, _s: std::marker::PhantomData }
     }
 
+    /// Entries read from `remote` instead of a local file: chunks cached after their first
+    /// read (missing entries computed here), or with `cache` off, only the entries a
+    /// decision needs, read from `remote` each time, missing ones left to the search.
+    pub fn remote(remote: Arc<dyn ChunkSource>, cache: bool) -> Self {
+        Tuple { moves: TupleArray::remote(Self::SIZE, remote, cache), _s: std::marker::PhantomData }
+    }
+
+    pub fn file() -> &'static str {
+        S::FILE
+    }
+
     pub fn save(&self, dir: &str, threshold: f64) -> std::io::Result<bool> {
         self.moves.save(&format!("{dir}/{}", S::FILE), threshold)
     }
@@ -1060,6 +1145,9 @@ impl<S: Spec> Tuple<S> {
 
     /// Best move over the 8 symmetries and its success probability (0 if not applicable).
     pub fn suggest(&self, board: &Board, mv: &mut i32) -> f32 {
+        if self.moves.pure {
+            return self.suggest_remote(board, mv);
+        }
         let mut b = *board;
         let mut max_prob = 0f32;
         for (d, rot) in ROTATED_MOVES.iter().enumerate() {
@@ -1071,6 +1159,49 @@ impl<S: Spec> Tuple<S> {
             if max_prob < prob {
                 max_prob = prob;
                 *mv = rot[m] as i32;
+            }
+        }
+        max_prob
+    }
+}
+
+impl<S: Spec> Tuple<S> {
+    /// `suggest` for a pure remote table: the entry of each orientation where the board is
+    /// regular (at most 8), read in one concurrent batch. Entries not stored count as no
+    /// suggestion instead of being computed.
+    fn suggest_remote(&self, board: &Board, mv: &mut i32) -> f32 {
+        // (entry index, rotation, transposed)
+        let mut cands: Vec<(usize, usize, bool)> = Vec::with_capacity(4);
+        let mut b = *board;
+        for d in 0..4 {
+            if d > 0 {
+                b.rotate();
+            }
+            let mut c = b;
+            for t in [false, true] {
+                if S::is_regular(&c.b) && !S::is_goal(&c.b) {
+                    cands.push((Self::index(&c.b), d, t));
+                    break;
+                }
+                c.transpose();
+            }
+        }
+        if cands.is_empty() {
+            return 0.0;
+        }
+        let idx: Vec<usize> = cands.iter().map(|c| c.0).collect();
+        let got = self.moves.remote.as_ref().unwrap().entries(&idx);
+        let mut max_prob = 0f32;
+        for (&(_, d, t), e) in cands.iter().zip(got) {
+            let Some(e) = e.filter(|&e| is_valid(e)) else { continue };
+            let mut m = (e & 3) as usize;
+            if t {
+                m = if m < 2 { 1 - m } else { 5 - m };
+            }
+            let prob = prob_of(e);
+            if max_prob < prob {
+                max_prob = prob;
+                *mv = ROTATED_MOVES[d][m] as i32;
             }
         }
         max_prob

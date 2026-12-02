@@ -13,3 +13,6 @@ pub mod stats;
 pub mod worker;
 pub mod xue;
 pub mod endgame;
+pub mod endgame_db;
+pub mod ntuple_db;
+pub mod imitation;

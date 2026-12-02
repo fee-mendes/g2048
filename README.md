@@ -20,6 +20,12 @@ live boards, scores, max tiles, and ScyllaDB reads, writes and latency.
 
 ![dashboard](docs/dashboard.png)
 
+**65536 player on ScyllaDB:** a second demo plays for the 65536 tile with its knowledge
+in ScyllaDB: an n-tuple network for the early game, macroxue's lookup tables and 214.6
+billion solved endgame positions, with macroxue's search in between (3.9% of games reach
+65536; 4.70% with search throughout, [docs/65k.md](docs/65k.md)). `arena`, dashboard on
+:8048. See [docs/scylla.md](docs/scylla.md).
+
 ## Run it
 
 ```bash

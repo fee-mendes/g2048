@@ -19,6 +19,7 @@ anyhow = "1"
 async-trait = "0.1"
 memmap2 = "0.9"
 rayon = "1"
+axum = { version = "0.8", features = ["ws"] }
 
 [profile.release]
 debug = false
@@ -31,3 +32,31 @@ path = "src/bin/xue.rs"
 [[bin]]
 name = "endgame"
 path = "src/bin/endgame.rs"
+
+[[bin]]
+name = "endgame-load"
+path = "src/bin/endgame_load.rs"
+
+[[bin]]
+name = "rtdp"
+path = "src/bin/rtdp.rs"
+
+[[bin]]
+name = "arena"
+path = "src/bin/arena.rs"
+
+[[bin]]
+name = "agree"
+path = "src/bin/agree.rs"
+
+[[bin]]
+name = "imitate"
+path = "src/bin/imitate.rs"
+
+[[bin]]
+name = "policy"
+path = "src/bin/policy.rs"
+
+[[bin]]
+name = "groupstat"
+path = "src/bin/groupstat.rs"

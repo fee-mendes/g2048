@@ -19,7 +19,8 @@ services:
     volumes: !override
       - ${SCYLLA_DATA:-/var/lib/scylla}:/var/lib/scylla
     healthcheck:
-      test: ["CMD-SHELL", "cqlsh 127.0.0.1 -e 'SELECT now() FROM system.local' || exit 1"]
+      # With host networking ScyllaDB listens on the host's address, not 127.0.0.1.
+      test: ["CMD-SHELL", "cqlsh $$(hostname -i | cut -d' ' -f1) -e 'SELECT now() FROM system.local' || exit 1"]
       interval: 10s
       timeout: 10s
       retries: 60
@@ -54,6 +55,21 @@ services:
     volumes:
       - hf-cache:/root/.cache/huggingface
       - ./models:/app/models            # fine-tuned checkpoints, e.g. LAYA_MODEL=models/laya-2048
+
+  # The 65536 player (worker-rs/src/bin/arena.rs), reading every table from ScyllaDB.
+  # Load the tables first (docs/scylla.md). Set SCYLLA_HOSTS to the host's address.
+  arena:
+    profiles: ["arena"]
+    build:
+      context: .
+      target: arena
+    network_mode: host
+    cpuset: ${ARENA_CPUSET:-8-15}
+    environment:
+      SCYLLA_HOSTS: ${SCYLLA_HOSTS:-127.0.0.1}
+      GAMES: ${GAMES:-8}
+      DEPTH: ${DEPTH:-7}
+      PORT: ${ARENA_PORT:-8048}
 
   prometheus:
     volumes: !override

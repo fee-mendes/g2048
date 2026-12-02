@@ -46,7 +46,7 @@ impl AddressTranslator for ToContactPoint {
     }
 }
 
-pub(crate) fn env(name: &str, default: &str) -> String {
+pub fn env(name: &str, default: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| default.to_string())
 }
 

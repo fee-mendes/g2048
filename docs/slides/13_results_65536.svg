@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1300" height="560" viewBox="0 0 1300 560" font-family="Roboto, 'Helvetica Neue', Arial, sans-serif">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6B7280"/></marker><marker id="arrL" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#14A3B8"/></marker></defs>
+<line x1="90" y1="440.0" x2="1270" y2="440.0" stroke="#B8C0CC" stroke-width="1.5"/>
+<text x="76.0" y="447.0" font-size="20" fill="#6B7280" text-anchor="end" font-weight="400" >0%</text>
+<line x1="90" y1="373.3" x2="1270" y2="373.3" stroke="#E3E7EE" stroke-width="1"/>
+<text x="76.0" y="380.3" font-size="20" fill="#6B7280" text-anchor="end" font-weight="400" >1%</text>
+<line x1="90" y1="306.7" x2="1270" y2="306.7" stroke="#E3E7EE" stroke-width="1"/>
+<text x="76.0" y="313.7" font-size="20" fill="#6B7280" text-anchor="end" font-weight="400" >2%</text>
+<line x1="90" y1="240.0" x2="1270" y2="240.0" stroke="#E3E7EE" stroke-width="1"/>
+<text x="76.0" y="247.0" font-size="20" fill="#6B7280" text-anchor="end" font-weight="400" >3%</text>
+<line x1="90" y1="173.3" x2="1270" y2="173.3" stroke="#E3E7EE" stroke-width="1"/>
+<text x="76.0" y="180.3" font-size="20" fill="#6B7280" text-anchor="end" font-weight="400" >4%</text>
+<line x1="90" y1="106.7" x2="1270" y2="106.7" stroke="#E3E7EE" stroke-width="1"/>
+<text x="76.0" y="113.7" font-size="20" fill="#6B7280" text-anchor="end" font-weight="400" >5%</text>
+<line x1="90" y1="40.0" x2="1270" y2="40.0" stroke="#E3E7EE" stroke-width="1"/>
+<text x="76.0" y="47.0" font-size="20" fill="#6B7280" text-anchor="end" font-weight="400" >6%</text>
+<path d="M200,440 V210.7 Q200,206.7 204,206.7 H396 Q400,206.7 400,210.7 V440 Z" fill="#9AA3AF"/>
+<line x1="300.0" y1="130.7" x2="300.0" y2="282.6" stroke="#2E3440" stroke-width="2"/>
+<line x1="288.0" y1="130.7" x2="312.0" y2="130.7" stroke="#2E3440" stroke-width="2"/>
+<line x1="288.0" y1="282.6" x2="312.0" y2="282.6" stroke="#2E3440" stroke-width="2"/>
+<text x="414.0" y="216.7" font-size="30" fill="#2E3440" text-anchor="start" font-weight="700" >3.5%</text>
+<text x="300.0" y="482.0" font-size="26" fill="#2E3440" text-anchor="middle" font-weight="700" >macroxue</text>
+<text x="300.0" y="514.0" font-size="22" fill="#6B7280" text-anchor="middle" font-weight="400" >depth-8 search</text>
+<path d="M570,440 V184.0 Q570,180.0 574,180.0 H766 Q770,180.0 770,184.0 V440 Z" fill="#14A3B8"/>
+<line x1="670.0" y1="100.0" x2="670.0" y2="260.0" stroke="#2E3440" stroke-width="2"/>
+<line x1="658.0" y1="100.0" x2="682.0" y2="100.0" stroke="#2E3440" stroke-width="2"/>
+<line x1="658.0" y1="260.0" x2="682.0" y2="260.0" stroke="#2E3440" stroke-width="2"/>
+<text x="784.0" y="190.0" font-size="30" fill="#2E3440" text-anchor="start" font-weight="700" >3.9%</text>
+<text x="670.0" y="482.0" font-size="26" fill="#2E3440" text-anchor="middle" font-weight="700" >ours</text>
+<text x="670.0" y="514.0" font-size="22" fill="#6B7280" text-anchor="middle" font-weight="400" >knowledge in ScyllaDB</text>
+<path d="M940,440 V130.7 Q940,126.7 944,126.7 H1136 Q1140,126.7 1140,130.7 V440 Z" fill="#3266E3"/>
+<line x1="1040.0" y1="64.8" x2="1040.0" y2="188.5" stroke="#2E3440" stroke-width="2"/>
+<line x1="1028.0" y1="64.8" x2="1052.0" y2="64.8" stroke="#2E3440" stroke-width="2"/>
+<line x1="1028.0" y1="188.5" x2="1052.0" y2="188.5" stroke="#2E3440" stroke-width="2"/>
+<text x="1154.0" y="136.7" font-size="30" fill="#2E3440" text-anchor="start" font-weight="700" >4.7%</text>
+<text x="1040.0" y="482.0" font-size="26" fill="#2E3440" text-anchor="middle" font-weight="700" >ours</text>
+<text x="1040.0" y="514.0" font-size="22" fill="#6B7280" text-anchor="middle" font-weight="400" >search + endgame table</text>
+<text x="90.0" y="24.0" font-size="22" fill="#6B7280" text-anchor="start" font-weight="400" >games reaching 65536</text>
+</svg>

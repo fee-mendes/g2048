@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="490" viewBox="0 0 1500 490" font-family="Roboto, 'Helvetica Neue', Arial, sans-serif">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6B7280"/></marker><marker id="arrL" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#14A3B8"/></marker></defs>
+<text x="350.0" y="60.0" font-size="26" fill="#2E3440" text-anchor="end" font-weight="700" >n-tuple network</text>
+<path d="M370,20 H455.9 Q459.9,20 459.9,24 V72 Q459.9,76 455.9,76 H370 Z" fill="#3266E3"/>
+<text x="475.9" y="58.0" font-size="26" fill="#2E3440" text-anchor="start" font-weight="700" >256 MB</text>
+<text x="350.0" y="150.0" font-size="26" fill="#2E3440" text-anchor="end" font-weight="700" >macroxue lookup tables</text>
+<path d="M370,110 H828.9 Q832.9,110 832.9,114 V162 Q832.9,166 828.9,166 H370 Z" fill="#14A3B8"/>
+<text x="848.9" y="148.0" font-size="26" fill="#2E3440" text-anchor="start" font-weight="700" >16 GB</text>
+<text x="350.0" y="240.0" font-size="26" fill="#2E3440" text-anchor="end" font-weight="700" >chain tables</text>
+<path d="M370,200 H1236.7 Q1240.7,200 1240.7,204 V252 Q1240.7,256 1236.7,256 H370 Z" fill="#8B5CF6"/>
+<text x="1256.7" y="238.0" font-size="26" fill="#2E3440" text-anchor="start" font-weight="700" >1.4 TB</text>
+<text x="350.0" y="330.0" font-size="26" fill="#2E3440" text-anchor="end" font-weight="700" >endgame table</text>
+<path d="M370,290 H1248.9 Q1252.9,290 1252.9,294 V342 Q1252.9,346 1248.9,346 H370 Z" fill="#E8740C"/>
+<text x="1268.9" y="328.0" font-size="26" fill="#2E3440" text-anchor="start" font-weight="700" >1.6 TB</text>
+<line x1="370" y1="400" x2="1420" y2="400" stroke="#6B7280" stroke-width="2"/>
+<line x1="370.0" y1="400" x2="370.0" y2="410" stroke="#6B7280" stroke-width="2"/>
+<text x="370.0" y="438.0" font-size="20" fill="#6B7280" text-anchor="middle" font-weight="400" >100 MB</text>
+<line x1="580.0" y1="400" x2="580.0" y2="410" stroke="#6B7280" stroke-width="2"/>
+<text x="580.0" y="438.0" font-size="20" fill="#6B7280" text-anchor="middle" font-weight="400" >1 GB</text>
+<line x1="790.0" y1="400" x2="790.0" y2="410" stroke="#6B7280" stroke-width="2"/>
+<text x="790.0" y="438.0" font-size="20" fill="#6B7280" text-anchor="middle" font-weight="400" >10 GB</text>
+<line x1="1000.0" y1="400" x2="1000.0" y2="410" stroke="#6B7280" stroke-width="2"/>
+<text x="1000.0" y="438.0" font-size="20" fill="#6B7280" text-anchor="middle" font-weight="400" >100 GB</text>
+<line x1="1210.0" y1="400" x2="1210.0" y2="410" stroke="#6B7280" stroke-width="2"/>
+<text x="1210.0" y="438.0" font-size="20" fill="#6B7280" text-anchor="middle" font-weight="400" >1 TB</text>
+<line x1="1420.0" y1="400" x2="1420.0" y2="410" stroke="#6B7280" stroke-width="2"/>
+<text x="1420.0" y="438.0" font-size="20" fill="#6B7280" text-anchor="middle" font-weight="400" >10 TB</text>
+<text x="1420.0" y="472.0" font-size="20" fill="#6B7280" text-anchor="end" font-weight="400" font-style="italic">log scale</text>
+</svg>

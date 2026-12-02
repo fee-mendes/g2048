@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1700" height="300" viewBox="0 0 1700 300" font-family="Roboto, 'Helvetica Neue', Arial, sans-serif">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6B7280"/></marker><marker id="arrL" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#14A3B8"/></marker></defs>
+<rect x="30.0" y="110" width="553.6" height="90" rx="10" fill="#3266E3"/>
+<text x="306.8" y="165.0" font-size="28" fill="#FFFFFF" text-anchor="middle" font-weight="700" >n-tuple network</text>
+<rect x="587.6" y="110" width="750.4" height="90" rx="10" fill="#14A3B8"/>
+<text x="962.8" y="165.0" font-size="28" fill="#FFFFFF" text-anchor="middle" font-weight="700" >lookup tables · chain tables · search</text>
+<rect x="1342.0" y="110" width="324.0" height="90" rx="10" fill="#E8740C"/>
+<text x="1504.0" y="165.0" font-size="28" fill="#FFFFFF" text-anchor="middle" font-weight="700" >endgame table</text>
+<rect x="30.0" y="20" width="80" height="56" rx="10" fill="#D4F3F8"/>
+<text x="70.0" y="57.0" font-size="24" fill="#2E3440" text-anchor="middle" font-weight="700" >2</text>
+<line x1="30.0" y1="78" x2="30.0" y2="106" stroke="#6B7280" stroke-width="2" stroke-dasharray="4 4"/>
+<rect x="543.6" y="20" width="80" height="56" rx="10" fill="#304CA7"/>
+<text x="583.6" y="57.0" font-size="24" fill="#FFFFFF" text-anchor="middle" font-weight="700" >16384</text>
+<line x1="583.6" y1="78" x2="583.6" y2="106" stroke="#6B7280" stroke-width="2" stroke-dasharray="4 4"/>
+<rect x="1238.0" y="20" width="200" height="56" rx="10" fill="#304CA7"/>
+<text x="1338.0" y="57.0" font-size="24" fill="#FFFFFF" text-anchor="middle" font-weight="700" >32768 … 2048</text>
+<line x1="1338.0" y1="78" x2="1338.0" y2="106" stroke="#6B7280" stroke-width="2" stroke-dasharray="4 4"/>
+<rect x="1590.0" y="20" width="80" height="56" rx="10" fill="#1E3A9E"/>
+<text x="1630.0" y="57.0" font-size="24" fill="#FFFFFF" text-anchor="middle" font-weight="700" >65536</text>
+<line x1="1666.0" y1="78" x2="1666.0" y2="106" stroke="#6B7280" stroke-width="2" stroke-dasharray="4 4"/>
+<text x="306.8" y="250.0" font-size="24" fill="#6B7280" text-anchor="middle" font-weight="400" >~1/3 of all moves</text>
+</svg>

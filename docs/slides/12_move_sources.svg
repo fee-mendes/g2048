@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="330" viewBox="0 0 1600 330" font-family="Roboto, 'Helvetica Neue', Arial, sans-serif">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6B7280"/></marker><marker id="arrL" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#14A3B8"/></marker></defs>
+<rect x="30.0" y="100" width="477.0" height="90" rx="6" fill="#3266E3"/>
+<rect x="510.0" y="100" width="661.6" height="90" rx="6" fill="#14A3B8"/>
+<rect x="1174.6" y="100" width="210.3" height="90" rx="6" fill="#8B5CF6"/>
+<rect x="1388.0" y="100" width="18.9" height="90" rx="6" fill="#E8740C"/>
+<rect x="1409.9" y="100" width="160.1" height="90" rx="6" fill="#9AA3AF"/>
+<text x="268.5" y="230.0" font-size="24" fill="#2E3440" text-anchor="middle" font-weight="700" >n-tuple 31%</text>
+<text x="840.8" y="230.0" font-size="24" fill="#2E3440" text-anchor="middle" font-weight="700" >lookup 43%</text>
+<text x="1279.8" y="230.0" font-size="24" fill="#2E3440" text-anchor="middle" font-weight="700" >chain 14%</text>
+<line x1="1397.4" y1="194" x2="1397.4" y2="252" stroke="#6B7280" stroke-width="1.5"/>
+<text x="1397.4" y="280.0" font-size="22" fill="#2E3440" text-anchor="middle" font-weight="700" >endgame 1%</text>
+<text x="1490.0" y="230.0" font-size="24" fill="#2E3440" text-anchor="middle" font-weight="700" >search 10%</text>
+<path d="M30,86 V70 H1406.9 V86" fill="none" stroke="#2E3440" stroke-width="2"/>
+<text x="718.5" y="56.0" font-size="26" fill="#2E3440" text-anchor="middle" font-weight="700" >read from ScyllaDB · 90% of moves</text>
+<path d="M1409.9,86 V70 H1570 V86" fill="none" stroke="#6B7280" stroke-width="2"/>
+<text x="1490.0" y="56.0" font-size="26" fill="#6B7280" text-anchor="middle" font-weight="700" >CPU 10%</text>
+</svg>

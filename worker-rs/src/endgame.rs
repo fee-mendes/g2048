@@ -333,18 +333,27 @@ impl Packing {
         Packing { layout, free, rec }
     }
 
+    pub fn layout(&self) -> u64 {
+        self.layout
+    }
+
+    /// Bytes per packed key.
+    pub fn rec(&self) -> usize {
+        self.rec
+    }
+
     #[inline]
-    fn pack(&self, b: u64) -> u64 {
+    pub fn pack(&self, b: u64) -> u64 {
         self.free.iter().enumerate().fold(0u64, |p, (i, &c)| p | ((b >> (4 * c)) & 15) << (4 * i))
     }
 
     #[inline]
-    fn unpack(&self, p: u64) -> u64 {
+    pub fn unpack(&self, p: u64) -> u64 {
         self.free.iter().enumerate().fold(self.layout, |b, (i, &c)| b | ((p >> (4 * i)) & 15) << (4 * c))
     }
 
     #[inline]
-    fn fixed_match(&self, b: u64) -> bool {
+    pub fn fixed_match(&self, b: u64) -> bool {
         let mask = (0..16).filter(|i| !self.free.contains(i)).fold(0u64, |m, i| m | 15 << (4 * i));
         b & mask == self.layout
     }
@@ -377,7 +386,7 @@ impl Packing {
     }
 
     /// Binary search for packed key `p` in a mapped key file.
-    fn find(&self, keys: &[u8], p: u64) -> Option<usize> {
+    pub fn find(&self, keys: &[u8], p: u64) -> Option<usize> {
         let at = |i: usize| {
             let mut x = [0u8; 8];
             x[..self.rec].copy_from_slice(&keys[i * self.rec..(i + 1) * self.rec]);
@@ -747,7 +756,12 @@ pub struct Table {
 
 impl Table {
     pub fn open(dir: &std::path::Path) -> std::io::Result<Self> {
-        let desc = std::fs::read_to_string(dir.join("table"))?;
+        let (layout, solver) = Self::describe(&std::fs::read_to_string(dir.join("table"))?);
+        Ok(Table { layout, solver, layers: Layers::open(dir)? })
+    }
+
+    /// Layout and solver from a `table` file's contents.
+    pub fn describe(desc: &str) -> (u64, Solver) {
         let f: Vec<&str> = desc.split_whitespace().collect();
         let layout = u64::from_str_radix(f[0], 16).unwrap();
         let big: u8 = f[1].parse().unwrap();
@@ -757,33 +771,123 @@ impl Table {
             _ => Mode::Free,
         };
         let target: u8 = f[3].parse().unwrap();
-        Ok(Table { layout, solver: Solver::with_target(big, mode, target), layers: Layers::open(dir)? })
+        (layout, Solver::with_target(big, mode, target))
     }
 
     /// If `b` (row-major bitboard) has exactly this table's big tiles in some orientation:
     /// (success probability, move in `b`'s orientation) of the best restricted move.
     pub fn suggest(&self, b: u64) -> Option<(f32, usize)> {
-        let big = self.solver.big();
-        let own = bigs(b, big);
-        for t in 0..8 {
-            if transform(t, own) != self.layout {
-                continue;
-            }
-            let c = transform(t, b);
-            let mut best: Option<(f32, usize)> = None;
-            for m in 0..4 {
-                let cm = sym_move(t, m);
-                if let Some((nb, won)) = self.solver.apply(c, cm) {
-                    let p = if won { 1.0 } else { self.layers.value(nb) };
-                    if best.is_none_or(|x| p > x.0) {
-                        best = Some((p, m));
-                    }
-                }
-            }
-            return best;
-        }
-        None
+        let probes = probes(&self.solver, self.layout, b)?;
+        best_probe(&probes, |a| self.layers.value(a))
     }
+
+    /// (success probability, move in `b`'s orientation) of every legal restricted move.
+    pub fn move_values(&self, b: u64) -> Option<Vec<(f32, usize)>> {
+        let probes = probes(&self.solver, self.layout, b)?;
+        Some(probes.iter().map(|&(m, a)| (a.map_or(1.0, |a| self.layers.value(a)), m)).collect())
+    }
+}
+
+/// Where a board is in a chain build: the smallest rank s >= `min_rank` such that every tile
+/// of rank >= s appears once (the "large" tiles, anchored), with the next goal a twin of s.
+pub fn chain_split(b: u64, min_rank: u8) -> Option<u8> {
+    let mut count = [0u8; 16];
+    for i in 0..16 {
+        count[((b >> (4 * i)) & 15) as usize] += 1;
+    }
+    let top = (1..16).rev().find(|&r| count[r] > 0)? as u8;
+    let mut s = None;
+    for r in (min_rank..=top).rev() {
+        match count[r as usize] {
+            0 => {}
+            1 => s = Some(r),
+            _ => break,
+        }
+    }
+    s
+}
+
+/// `b` with its large tiles (see `chain_split`) replaced by the placeholders of a chain table
+/// of `layout` and `target`, if `b` fits it in some orientation.
+pub fn chain_masked(b: u64, min_rank: u8, layout: u64, target: u8) -> Option<u64> {
+    let s = chain_split(b, min_rank)?;
+    if s != target {
+        return None;
+    }
+    let cells = (0..16).filter(|&i| (layout >> (4 * i)) & 15 != 0).fold(0u64, |m, i| m | 15 << (4 * i));
+    let anchored = (0..16).filter(|&i| (b >> (4 * i)) & 15 >= s as u64).fold(0u64, |m, i| m | 15 << (4 * i));
+    let t = (0..8).find(|&t| transform(t, anchored) == cells)?;
+    let probe = 0x0123_4567_89ab_cdefu64;
+    let inv = (0..8).find(|&u| transform(u, transform(t, probe)) == probe).unwrap();
+    Some((b & !anchored) | transform(inv, layout))
+}
+
+/// A chain table: built (table mode, fixed) with placeholder big tiles on a shape of cells
+/// and target rank t. It serves any board whose large tiles (see `chain_split`, s == t)
+/// occupy that shape in some orientation: their values don't matter to the solver, only
+/// that they never move and that the small tiles are below t.
+pub struct ChainTable {
+    pub table: Table,
+    /// Nibble mask of the shape's cells, and the target rank.
+    cells: u64,
+    pub target: u8,
+}
+
+impl ChainTable {
+    pub fn open(dir: &std::path::Path) -> std::io::Result<Self> {
+        let desc = std::fs::read_to_string(dir.join("table"))?;
+        let target: u8 = desc.split_whitespace().nth(3).unwrap().parse().unwrap();
+        let table = Table::open(dir)?;
+        let cells = (0..16).filter(|&i| (table.layout >> (4 * i)) & 15 != 0).fold(0u64, |m, i| m | 15 << (4 * i));
+        Ok(ChainTable { table, cells, target })
+    }
+
+    /// Every legal restricted move's P(making the target), if `b` fits this table.
+    pub fn move_values(&self, b: u64, min_rank: u8) -> Option<Vec<(f32, usize)>> {
+        self.table.move_values(self.masked(b, min_rank)?)
+    }
+
+    /// `b` with its large tiles replaced by this table's placeholders, if it fits the table.
+    fn masked(&self, b: u64, min_rank: u8) -> Option<u64> {
+        chain_masked(b, min_rank, self.table.layout, self.target)
+    }
+
+    /// (P(making the target), move in `b`'s orientation) if `b` fits this table.
+    pub fn suggest(&self, b: u64, min_rank: u8) -> Option<(f32, usize)> {
+        let s = chain_split(b, min_rank)?;
+        if s != self.target {
+            return None;
+        }
+        let anchored = (0..16).filter(|&i| (b >> (4 * i)) & 15 >= s as u64).fold(0u64, |m, i| m | 15 << (4 * i));
+        let t = (0..8).find(|&t| transform(t, anchored) == self.cells)?;
+        // The table's placeholders, in b's orientation, replace the actual large tiles.
+        let probe = 0x0123_4567_89ab_cdefu64;
+        let inv = (0..8).find(|&u| transform(u, transform(t, probe)) == probe).unwrap();
+        let masked = (b & !anchored) | transform(inv, self.table.layout);
+        self.table.suggest(masked)
+    }
+}
+
+/// The legal restricted moves in `b` for a table of `layout`, if `b` holds exactly its big
+/// tiles in some orientation: (move in `b`'s orientation, afterstate in the table's
+/// orientation to look up, or None when the move succeeds outright).
+pub fn probes(solver: &Solver, layout: u64, b: u64) -> Option<Vec<(usize, Option<u64>)>> {
+    let own = bigs(b, solver.big());
+    let t = (0..8).find(|&t| transform(t, own) == layout)?;
+    let c = transform(t, b);
+    Some((0..4).filter_map(|m| solver.apply(c, sym_move(t, m)).map(|(nb, won)| (m, (!won).then_some(nb)))).collect())
+}
+
+/// Best of `probes` given afterstate values (first move wins ties).
+pub fn best_probe(probes: &[(usize, Option<u64>)], mut value: impl FnMut(u64) -> f32) -> Option<(f32, usize)> {
+    let mut best: Option<(f32, usize)> = None;
+    for &(m, a) in probes {
+        let p = a.map_or(1.0, &mut value);
+        if best.is_none_or(|x| p > x.0) {
+            best = Some((p, m));
+        }
+    }
+    best
 }
 
 // ---------------------------------------------------------------------------------------

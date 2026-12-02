@@ -223,6 +223,14 @@ fn train(args: &[String]) {
     let alpha: f32 = arg(args, "--alpha", "0.1").parse().unwrap();
     let every: u64 = arg(args, "--every", "10000").parse().unwrap();
     let out = arg(args, "--out", "models/teacher.bin");
+    // --starts FILE: every game starts from a saved board (all but every 10th, which
+    // `eval --starts` holds out) instead of an empty one.
+    let starts_path = arg(args, "--starts", "");
+    let starts: Arc<Vec<Board>> = Arc::new(if starts_path.is_empty() {
+        Vec::new()
+    } else {
+        read_starts(&starts_path).into_iter().enumerate().filter(|(i, _)| i % 10 != 0).map(|x| x.1).collect()
+    });
     let n_feat = net.cells.len() as f32;
     let step = alpha / n_feat;
     eprintln!("training {} x {} stages, {} weights ({} MB), {} threads, alpha {}", net.tuple_set, net.stages,
@@ -234,7 +242,7 @@ fn train(args: &[String]) {
     let handles: Vec<_> = (0..threads)
         .map(|tid| {
             let (net, done, moves, window) = (net.clone(), done.clone(), moves.clone(), window.clone());
-            let out = out.clone();
+            let (out, starts) = (out.clone(), starts.clone());
             std::thread::spawn(move || {
                 let mut rng = SmallRng::seed_from_u64(tid as u64 * 7919 + 1 + std::process::id() as u64);
                 let mut buf = Vec::with_capacity(64);
@@ -244,6 +252,9 @@ fn train(args: &[String]) {
                         break;
                     }
                     let mut g = Game::new(rng.gen());
+                    if !starts.is_empty() {
+                        g.board = starts[rng.gen_range(0..starts.len())];
+                    }
                     let mut prev: Option<(Vec<usize>, f32)> = None;
                     let mut n = 0u64;
                     loop {
@@ -296,6 +307,13 @@ fn eval(args: &[String]) {
     let depth: u32 = arg(args, "--depth", "1").parse().unwrap();
     let games: u64 = arg(args, "--games", "200").parse().unwrap();
     let threads: usize = arg(args, "--threads", &std::thread::available_parallelism().unwrap().get().to_string()).parse().unwrap();
+    // --starts FILE: play from the held-out saved boards (every 10th), --games in total.
+    let starts_path = arg(args, "--starts", "");
+    let starts: Arc<Vec<Board>> = Arc::new(if starts_path.is_empty() {
+        Vec::new()
+    } else {
+        read_starts(&starts_path).into_iter().enumerate().filter(|(i, _)| i % 10 == 0).map(|x| x.1).collect()
+    });
     let done = Arc::new(AtomicU64::new(0));
     let moves = Arc::new(AtomicU64::new(0));
     let results = Arc::new(std::sync::Mutex::new((Vec::<u64>::new(), Vec::<u64>::new())));
@@ -303,6 +321,7 @@ fn eval(args: &[String]) {
     let handles: Vec<_> = (0..threads)
         .map(|_| {
             let (net, done, moves, results) = (net.clone(), done.clone(), moves.clone(), results.clone());
+            let starts = starts.clone();
             std::thread::spawn(move || {
                 let mut buf = Vec::with_capacity(64);
                 loop {
@@ -311,6 +330,9 @@ fn eval(args: &[String]) {
                         break;
                     }
                     let mut g = Game::new(1_000_000 + gi); // same seeds for every depth
+                    if !starts.is_empty() {
+                        g.board = starts[gi as usize % starts.len()];
+                    }
                     let mut n = 0u64;
                     while let Some(m) = search(&net, &g.board, depth, &mut buf) {
                         g.play(m);

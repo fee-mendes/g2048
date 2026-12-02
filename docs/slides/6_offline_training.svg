@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="800" viewBox="0 0 1600 800" font-family="Roboto, 'Helvetica Neue', Arial, sans-serif">
+<title>Offline training: share of games reaching 8192 and 16384</title>
+<rect x="110" y="28" width="22" height="22" rx="4" fill="#6A93F0"/>
+<text x="142.0" y="46.0" font-size="22" fill="#2E3440" text-anchor="start" font-weight="400" >reach 8192</text>
+<rect x="300" y="28" width="22" height="22" rx="4" fill="#1E44B8"/>
+<text x="332.0" y="46.0" font-size="22" fill="#2E3440" text-anchor="start" font-weight="400" >reach 16384</text>
+<line x1="110" y1="610.0" x2="1560" y2="610.0" stroke="#B8C0CC" stroke-width="1.5"/>
+<text x="96.0" y="617.0" font-size="20" fill="#6B7280" text-anchor="end" font-weight="400" >0%</text>
+<line x1="110" y1="495.0" x2="1560" y2="495.0" stroke="#E3E7EE" stroke-width="1"/>
+<text x="96.0" y="502.0" font-size="20" fill="#6B7280" text-anchor="end" font-weight="400" >25%</text>
+<line x1="110" y1="380.0" x2="1560" y2="380.0" stroke="#E3E7EE" stroke-width="1"/>
+<text x="96.0" y="387.0" font-size="20" fill="#6B7280" text-anchor="end" font-weight="400" >50%</text>
+<line x1="110" y1="265.0" x2="1560" y2="265.0" stroke="#E3E7EE" stroke-width="1"/>
+<text x="96.0" y="272.0" font-size="20" fill="#6B7280" text-anchor="end" font-weight="400" >75%</text>
+<line x1="110" y1="150.0" x2="1560" y2="150.0" stroke="#E3E7EE" stroke-width="1"/>
+<text x="96.0" y="157.0" font-size="20" fill="#6B7280" text-anchor="end" font-weight="400" >100%</text>
+<text x="28.0" y="380.0" font-size="20" fill="#6B7280" text-anchor="middle" font-weight="400" transform="rotate(-90 28 380.0)">share of games</text>
+<line x1="400.0" y1="100" x2="400.0" y2="730" stroke="#B8C0CC" stroke-width="2" stroke-dasharray="6 6"/>
+<text x="255.0" y="98.0" font-size="21" fill="#6B7280" text-anchor="middle" font-weight="700" >small patterns</text>
+<text x="255.0" y="124.0" font-size="19" fill="#6B7280" text-anchor="middle" font-weight="400" >(what fits live learning)</text>
+<text x="980.0" y="98.0" font-size="21" fill="#2E3440" text-anchor="middle" font-weight="700" >6-cell patterns, trained offline in Rust</text>
+<text x="980.0" y="124.0" font-size="19" fill="#6B7280" text-anchor="middle" font-weight="400" >~2.4M moves/s; 1.2M games ≈ 35 min on 6 cores</text>
+<path d="M190.0,610 V604.8 Q190.0,600.8 194.0,600.8 H250.0 Q254.0,600.8 254.0,604.8 V610 Z" fill="#6A93F0"/>
+<rect x="256.0" y="608" width="64" height="2" fill="#1E44B8"/>
+<text x="222.0" y="588.8" font-size="22" fill="#2E3440" text-anchor="middle" font-weight="700" >2%</text>
+<text x="288.0" y="598.0" font-size="22" fill="#2E3440" text-anchor="middle" font-weight="700" >0%</text>
+<text x="255.0" y="650.0" font-size="22" fill="#2E3440" text-anchor="middle" font-weight="700" >4×4 · 8k games</text>
+<text x="255.0" y="680.0" font-size="21" fill="#6B7280" text-anchor="middle" font-weight="400" >2-ply search</text>
+<path d="M480.0,610 V436.9 Q480.0,432.9 484.0,432.9 H540.0 Q544.0,432.9 544.0,436.9 V610 Z" fill="#6A93F0"/>
+<rect x="546.0" y="608" width="64" height="2" fill="#1E44B8"/>
+<text x="512.0" y="420.9" font-size="22" fill="#2E3440" text-anchor="middle" font-weight="700" >38.5%</text>
+<text x="578.0" y="598.0" font-size="22" fill="#2E3440" text-anchor="middle" font-weight="700" >0%</text>
+<text x="545.0" y="650.0" font-size="22" fill="#2E3440" text-anchor="middle" font-weight="700" >4×6 · 200k games</text>
+<text x="545.0" y="680.0" font-size="21" fill="#6B7280" text-anchor="middle" font-weight="400" >1-ply search</text>
+<path d="M770.0,610 V192.2 Q770.0,188.2 774.0,188.2 H830.0 Q834.0,188.2 834.0,192.2 V610 Z" fill="#6A93F0"/>
+<path d="M836.0,610 V529.8 Q836.0,525.8 840.0,525.8 H896.0 Q900.0,525.8 900.0,529.8 V610 Z" fill="#1E44B8"/>
+<text x="802.0" y="176.2" font-size="22" fill="#2E3440" text-anchor="middle" font-weight="700" >91.7%</text>
+<text x="868.0" y="513.8" font-size="22" fill="#2E3440" text-anchor="middle" font-weight="700" >18.3%</text>
+<text x="835.0" y="650.0" font-size="22" fill="#2E3440" text-anchor="middle" font-weight="700" >4×6 · 200k games</text>
+<text x="835.0" y="680.0" font-size="21" fill="#6B7280" text-anchor="middle" font-weight="400" >3-ply search</text>
+<path d="M1060.0,610 V188.5 Q1060.0,184.5 1064.0,184.5 H1120.0 Q1124.0,184.5 1124.0,188.5 V610 Z" fill="#6A93F0"/>
+<path d="M1126.0,610 V480.6 Q1126.0,476.6 1130.0,476.6 H1186.0 Q1190.0,476.6 1190.0,480.6 V610 Z" fill="#1E44B8"/>
+<text x="1092.0" y="172.5" font-size="22" fill="#2E3440" text-anchor="middle" font-weight="700" >92.5%</text>
+<text x="1158.0" y="464.6" font-size="22" fill="#2E3440" text-anchor="middle" font-weight="700" >29%</text>
+<text x="1125.0" y="650.0" font-size="22" fill="#2E3440" text-anchor="middle" font-weight="700" >4×6 · 1.2M games</text>
+<text x="1125.0" y="680.0" font-size="21" fill="#6B7280" text-anchor="middle" font-weight="400" >2-ply search</text>
+<path d="M1350.0,610 V154.0 Q1350.0,150.0 1354.0,150.0 H1410.0 Q1414.0,150.0 1414.0,154.0 V610 Z" fill="#6A93F0"/>
+<path d="M1416.0,610 V407.0 Q1416.0,403.0 1420.0,403.0 H1476.0 Q1480.0,403.0 1480.0,407.0 V610 Z" fill="#1E44B8"/>
+<text x="1382.0" y="138.0" font-size="22" fill="#2E3440" text-anchor="middle" font-weight="700" >100%</text>
+<text x="1448.0" y="391.0" font-size="22" fill="#2E3440" text-anchor="middle" font-weight="700" >45%</text>
+<text x="1415.0" y="650.0" font-size="22" fill="#2E3440" text-anchor="middle" font-weight="700" >4×6 · 1.2M games</text>
+<text x="1415.0" y="680.0" font-size="21" fill="#6B7280" text-anchor="middle" font-weight="400" >3-ply search</text>
+<path d="M222.0,694 V718 H1092.0 V694" fill="none" stroke="#1E44B8" stroke-width="2"/>
+<text x="657.0" y="750.0" font-size="21" fill="#2E3440" text-anchor="middle" font-weight="700" >same 2-ply search: 2% → 92.5% reach 8192, from bigger patterns + offline training</text>
+<text x="1560.0" y="786.0" font-size="17" fill="#6B7280" text-anchor="end" font-weight="400" font-style="italic">Evaluation: 60–200 games per configuration (README.md)</text>
+</svg>
