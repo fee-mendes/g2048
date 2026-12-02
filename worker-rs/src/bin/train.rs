@@ -353,121 +353,6 @@ fn eval(args: &[String]) {
     report(&format!("depth {depth}"), &mut s, &t, t0.elapsed().as_secs_f64(), moves.load(Ordering::Relaxed));
 }
 
-/// Engine-computed facts about the board a move produces (what Laya reads, Tetris-style).
-fn facts(after: &Board, gain: u32) -> serde_json::Value {
-    let empty = after.iter().filter(|&&e| e == 0).count();
-    let top = *after.iter().max().unwrap();
-    let corner = [0, 3, 12, 15].iter().any(|&i| after[i] == top);
-    let mut merges = 0;
-    let mut mono = 0i32; // ordered neighbour pairs along rows/columns, best direction per line
-    for r in 0..4 {
-        let (mut inc, mut dec) = (0, 0);
-        for c in 0..3 {
-            let (a, b) = (after[4 * r + c], after[4 * r + c + 1]);
-            if a != 0 && a == b { merges += 1; }
-            if a <= b { inc += 1; }
-            if a >= b { dec += 1; }
-        }
-        mono += inc.max(dec);
-    }
-    for c in 0..4 {
-        let (mut inc, mut dec) = (0, 0);
-        for r in 0..3 {
-            let (a, b) = (after[4 * r + c], after[4 * (r + 1) + c]);
-            if a != 0 && a == b { merges += 1; }
-            if a <= b { inc += 1; }
-            if a >= b { dec += 1; }
-        }
-        mono += inc.max(dec);
-    }
-    serde_json::json!({"points": gain, "empty": empty, "merges": merges, "corner": corner,
-                       "monotonic": mono, "max_tile": 1u64 << top})
-}
-
-/// Boards from teacher-played games (k-ply search), every --stride-th move, with each legal
-/// move's facts and the teacher's value for it: Laya's training data (JSON lines).
-fn dump_laya(args: &[String]) {
-    let net = Net::load(&arg(args, "--weights", "models/teacher.bin")).unwrap();
-    let depth: u32 = arg(args, "--depth", "2").parse().unwrap();
-    let boards: usize = arg(args, "--boards", "20000").parse().unwrap();
-    let stride: u64 = arg(args, "--stride", "7").parse().unwrap();
-    let out = arg(args, "--out", "models/laya_2048.jsonl");
-    let mut f = std::io::BufWriter::new(std::fs::File::create(&out).unwrap());
-    let mut rng = SmallRng::seed_from_u64(42);
-    let mut buf = Vec::with_capacity(64);
-    let (mut written, mut games) = (0usize, 0u64);
-    while written < boards {
-        let mut g = Game::new(rng.gen());
-        let mut n = 0u64;
-        games += 1;
-        loop {
-            let mut opts = Vec::new();
-            for m in 0..4 {
-                let (after, gain) = slide(&g.board, m);
-                if after != g.board {
-                    let v = gain as f32 + chance(&net, &after, depth - 1, &mut buf);
-                    let name = ["U", "D", "L", "R"][m];
-                    opts.push(serde_json::json!({"move": name, "value": v, "facts": facts(&after, gain)}));
-                }
-            }
-            if opts.is_empty() {
-                break;
-            }
-            if n % stride == 0 && opts.len() > 1 && written < boards {
-                writeln!(f, "{}", serde_json::json!({"board": g.board.to_vec(), "score": g.score, "options": opts})).unwrap();
-                written += 1;
-            }
-            let best = opts.iter().max_by(|a, b| a["value"].as_f64().partial_cmp(&b["value"].as_f64()).unwrap()).unwrap();
-            let m = ["U", "D", "L", "R"].iter().position(|x| *x == best["move"].as_str().unwrap()).unwrap();
-            g.play(m);
-            n += 1;
-        }
-    }
-    eprintln!("wrote {written} boards from {games} teacher games (depth {depth}) to {out}");
-}
-
-/// Boards from 2-ply teacher games with, per legal move, its facts, its 1-ply value and its
-/// 3-ply value: what trusting the fast 1-ply move would cost here ("regret", in 3-ply value).
-/// Data for deciding when to escalate from 1-ply to deeper search (JSON lines).
-fn dump_escalate(args: &[String]) {
-    let net = Net::load(&arg(args, "--weights", "models/teacher.bin")).unwrap();
-    let boards: usize = arg(args, "--boards", "20000").parse().unwrap();
-    let stride: u64 = arg(args, "--stride", "60").parse().unwrap();
-    let deep: u32 = arg(args, "--deep", "3").parse().unwrap();
-    let out = arg(args, "--out", "models/escalate.jsonl");
-    let mut f = std::io::BufWriter::new(std::fs::File::create(&out).unwrap());
-    let mut rng = SmallRng::seed_from_u64(7);
-    let mut buf = Vec::with_capacity(64);
-    let (mut written, mut games) = (0usize, 0u64);
-    let t0 = Instant::now();
-    while written < boards {
-        let mut g = Game::new(rng.gen());
-        games += 1;
-        let mut n = 0u64;
-        while let Some(m2) = search(&net, &g.board, 2, &mut buf) {
-            if n % stride == 0 && written < boards {
-                let mut opts = Vec::new();
-                for m in 0..4 {
-                    let (after, gain) = slide(&g.board, m);
-                    if after != g.board {
-                        let v1 = gain as f32 + net.value(&after, &mut buf);
-                        let vd = gain as f32 + chance(&net, &after, deep - 1, &mut buf);
-                        let name = ["U", "D", "L", "R"][m];
-                        opts.push(serde_json::json!({"move": name, "v1": v1, "vdeep": vd, "facts": facts(&after, gain)}));
-                    }
-                }
-                if opts.len() > 1 {
-                    writeln!(f, "{}", serde_json::json!({"board": g.board.to_vec(), "score": g.score, "options": opts})).unwrap();
-                    written += 1;
-                }
-            }
-            g.play(m2);
-            n += 1;
-        }
-    }
-    eprintln!("wrote {written} boards from {games} games in {:.0}s to {out}", t0.elapsed().as_secs_f64());
-}
-
 /// Warm-start the live memory: TRUNCATE g2048.ntuple, then write every trained weight as a
 /// counter (round(weight * WEIGHT_SCALE)), for TUPLES=<this net's tuples>. Uses the same
 /// SCYLLA_* environment as the worker. Single-stage nets only (the live worker has no stages).
@@ -717,8 +602,6 @@ fn main() {
     match args.get(1).map(|s| s.as_str()) {
         Some("train") => train(&args),
         Some("eval") => eval(&args),
-        Some("dump-laya") => dump_laya(&args),
-        Some("dump-escalate") => dump_escalate(&args),
         Some("import") => import(&args),
         Some("restart") => restart(&args),
         Some("restart-eval") => restart_eval(&args),

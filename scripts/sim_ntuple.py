@@ -130,5 +130,5 @@ if __name__ == "__main__":
     ap.add_argument("--alpha", type=float, default=0.1, help="TD step size before dividing by #features")
     ap.add_argument("--epsilon", type=float, default=0.05, help="mc only; TD is greedy")
     ap.add_argument("--int-scale", type=int, default=0, help="td: integer weights (counter-compatible)")
-    ap.add_argument("--save", help="td: pickle the learned weights here (teacher for scripts/distill.py)")
+    ap.add_argument("--save", help="td: pickle the learned weights here (teacher for scripts/search_bench.py)")
     run(ap.parse_args())

@@ -7,7 +7,6 @@ pub mod game;
 pub mod memory;
 pub mod ntuple;
 pub mod policy;
-pub mod positions;
 pub mod search;
 pub mod stats;
 pub mod worker;

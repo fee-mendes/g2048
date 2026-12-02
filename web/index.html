@@ -7,7 +7,7 @@
 <style>
 :root {
   --bg: #0d1117; --panel: #151b23; --panel2: #1c2430; --line: #2a3441; --text: #e6edf3;
-  --muted: #8b98a8; --memory: #2dd4bf; --explore: #f5b83d; --laya: #a78bfa; --fallback: #f87171;
+  --muted: #8b98a8; --memory: #2dd4bf; --explore: #f5b83d; --fallback: #f87171;
   --read: #60a5fa; --write: #f472b6; --score: #fbbf24; --good: #34d399;
 }
 * { box-sizing: border-box; }
@@ -45,7 +45,6 @@ main { padding: 16px 20px 28px; display: grid; gap: 16px; }
 .boards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
 .board { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px; transition: border-color .2s; }
 .board.p-memory { border-color: color-mix(in srgb, var(--memory) 55%, var(--line)); }
-.board.p-laya { border-color: color-mix(in srgb, var(--laya) 55%, var(--line)); }
 .board.p-explore { border-color: color-mix(in srgb, var(--explore) 55%, var(--line)); }
 .bhead { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 8px; font-variant-numeric: tabular-nums; }
 .bhead b { color: var(--text); }
@@ -55,7 +54,7 @@ main { padding: 16px 20px 28px; display: grid; gap: 16px; }
 .cell.k4 { font-size: 14px; } .cell.k5 { font-size: 12px; }
 .bfoot { display: flex; align-items: center; gap: 8px; margin-top: 8px; min-height: 22px; font-size: 12px; }
 .badge { padding: 2px 8px; border-radius: 99px; font-weight: 600; font-size: 11px; color: #0d1117; }
-.badge.memory { background: var(--memory); } .badge.laya { background: var(--laya); }
+.badge.memory { background: var(--memory); }
 .badge.explore { background: var(--explore); } .badge.fallback { background: var(--fallback); }
 .badge.over { background: var(--muted); }
 .arrow { font-size: 16px; }
@@ -81,7 +80,7 @@ canvas { width: 100%; display: block; }
 </head>
 <body>
 <header>
-  <h1><span id="conn"></span> 2048 Decision Loop <small>Laya + ScyllaDB</small></h1>
+  <h1><span id="conn"></span> 2048 Decision Loop <small>n-tuple memory on ScyllaDB</small></h1>
   <div class="pills" id="pills"></div>
   <div class="controls">
     <label for="games">Concurrent games</label>
@@ -98,12 +97,11 @@ canvas { width: 100%; display: block; }
       <h2>Live games <span class="legend">
         <span><i style="background:var(--memory)"></i>memory</span>
         <span><i style="background:var(--explore)"></i>explore</span>
-        <span><i style="background:var(--laya)"></i>Laya</span>
         <span class="seg" id="speed" title="How fast the spotlight games play">
           <button data-ms="150">Watch</button><button data-ms="25">Fast</button><button data-ms="0">Live</button></span></span></h2>
       <div class="boards" id="boards"></div>
       <div class="note">Spotlight games play at the speed chosen above (Live: full speed, boards redrawn ~10 times a second); the rest always run at full speed.
-        Under each board, per move: positions memory shows the average points scored after that move from this exact board and how often it was played ("new" = never); pattern memory shows points now + the learned value of the resulting board and the share of its patterns memory knows. When Laya decides, its probabilities are shown instead.</div>
+        Under each board, per move: points now + the learned value of the resulting board, and the share of its patterns memory knows.</div>
     </div>
     <div class="charts">
       <div class="panel"><h2>Decisions / second by path
@@ -123,7 +121,7 @@ canvas { width: 100%; display: block; }
 </main>
 <script>
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-const C = { memory: css('--memory'), explore: css('--explore'), laya: css('--laya'), fallback: css('--fallback'),
+const C = { memory: css('--memory'), explore: css('--explore'), fallback: css('--fallback'),
   read: css('--read'), write: css('--write'), score: css('--score'), muted: css('--muted'), line: css('--line'), text: css('--text') };
 const RANDOM_BASELINE = 1100;  // measured: uniform random legal moves (scripts/simulate.py)
 let history = [], summary = null, status = {}, win = 1800, nSpot = 6;
@@ -153,25 +151,17 @@ function renderBoard(el, f) {
   el.querySelector('.score').textContent = fmt(f.score);
   el.querySelector('.turn').textContent = f.turn;
   const foot = el.querySelector('.bfoot');
-  const label = f.path === 'laya' ? 'Laya' : f.path;
-  foot.innerHTML = `<span class="badge ${f.path}">${f.path === 'over' ? 'game over' : label}</span>` +
+  foot.innerHTML = `<span class="badge ${f.path}">${f.path === 'over' ? 'game over' : f.path}</span>` +
     (f.move ? `<span class="arrow">${ARROWS[f.move]}</span>` : '') +
-    (f.path === 'laya' && f.conf != null ? `<span style="color:var(--muted)">confidence ${f.conf.toFixed(3)}</span>` : '') +
-    (f.path !== 'laya' && f.mem && Object.keys(f.mem).length ? (Object.values(f.mem).some(m => m.value != null) ? `<span style="color:var(--muted)">expects ${fmtK(Math.max(...Object.values(f.mem).map(m => m.value || 0)))} more points</span>` : '') : '');
+    (f.mem && Object.keys(f.mem).length ? (Object.values(f.mem).some(m => m.value != null) ? `<span style="color:var(--muted)">expects ${fmtK(Math.max(...Object.values(f.mem).map(m => m.value || 0)))} more points</span>` : '') : '');
   const opts = el.querySelector('.opts');
   if (f.path === 'over') { opts.innerHTML = ''; return; }
-  const useProbs = f.path === 'laya' && f.probs;
   const maxVal = Math.max(1, ...Object.values(f.mem || {}).map(m => m.value || 0));
   opts.innerHTML = 'UDLR'.split('').map(m => {
     let top, frac, col;
-    if (useProbs) { const p = f.probs[m] || 0; top = (p * 100).toFixed(0) + '%'; frac = p; col = C.laya; }
-    else {
-      const s = (f.mem || {})[m];
-      if (!s) top = '–';
-      else if ('plays' in s) top = s.plays ? `${fmtK(s.value)} · ${fmtK(s.plays)}×` : 'new';
-      else top = `${fmtK(s.value)} · ${Math.round(s.coverage * 100)}%`;
-      frac = s && s.value ? Math.max(0, s.value) / maxVal : 0; col = f.path === 'explore' ? C.explore : C.memory;
-    }
+    const s = (f.mem || {})[m];
+    top = s ? `${fmtK(s.value)} · ${Math.round(s.coverage * 100)}%` : '–';
+    frac = s && s.value ? Math.max(0, s.value) / maxVal : 0; col = f.path === 'explore' ? C.explore : C.memory;
     return `<div class="opt ${m === f.move ? 'sel' : ''}">${ARROWS[m]} ${top}<div class="bar"><span style="width:${(frac * 100).toFixed(0)}%;background:${col}"></span></div></div>`;
   }).join('');
 }
@@ -198,7 +188,6 @@ function setupCanvas(cv) {
   return [ctx, r.width, r.height];
 }
 function niceMax(v) { if (!(v > 0)) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p; return 10 * p; }
-function ago(s) { s = Math.round(s); return s < 90 ? `${s}s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`; }
 function tfmt(s) { s = Math.round(s); const m = Math.floor(s / 60); return m >= 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}` : `${m}:${String(s % 60).padStart(2, '0')}`; }
 
 // series: [{get, color, fill?, alpha?, dash?}], stacked: bool
@@ -254,15 +243,6 @@ function barChart(id, labels, values, { color = C.memory, yFmt = fmtK, yMax = nu
 }
 
 // ---------- page ----------
-function s_laya(st) {
-  const t = st.laya_train;
-  if (!t) return null;
-  const pct = x => x == null ? '–' : (x * 100).toFixed(0) + '%';
-  if (t.event === 'waiting') return kpi('Laya learning', 'waiting', `${fmtK(t.examples || 0)} / ${fmtK(t.need)} recorded moves`, C.laya);
-  return kpi(`Laya learning · ${fmtK(t.steps || 0)} steps`,
-    `${pct(t.pos)} / ${pct(t.neg)}`,
-    `picks good / avoids bad moves (was ${pct(t.pos0)} / ${pct(t.neg0)}) · ${fmtK(t.examples)} examples`, C.laya);
-}
 function kpi(label, value, sub, color) {
   return `<div class="kpi"><div class="l">${label}</div><div class="v" style="${color ? 'color:' + color : ''}">${value}</div><div class="s">${sub || '&nbsp;'}</div></div>`;
 }
@@ -274,12 +254,9 @@ function render() {
   const hit = avg(last5, p => p.hit);
   const lp = history.at(-1) || {};
   const tot = summary?.totals || {};
-  const layaMin = Math.round(history.filter(p => p.t > (lp.t ?? 0) - 60).reduce((a, p) => a + (p.dps.laya || 0), 0));
-  const lastL = [...history].reverse().find(p => p.dps.laya > 0);
-  const lastLaya = lastL ? (lp.t - lastL.t) : null;
   document.getElementById('kpis').innerHTML = [
     kpi('Decisions / s', fmtK(dps), `${fmtK(lp.reads_s)} reads/s · ${fmtK(lp.writes_s)} writes/s` + (dps ? ` · ${fmt(lp.reads_s / Math.max(1, sum(lp.dps)), 0)} reads/decision` : '')),
-    kpi('Memory hit rate', hit == null ? '–' : (hit * 100).toFixed(1) + '%', 'decisions made from memory, not Laya', C.memory),
+    kpi('Memory hit rate', hit == null ? '–' : (hit * 100).toFixed(1) + '%', 'decisions made from memory, not exploration', C.memory),
     kpi('Avg final score', fmtK(lp.avg_score), `random baseline ≈ ${fmtK(RANDOM_BASELINE)}`, C.score),
     lp.srv_read_p99 != null
       ? kpi('ScyllaDB read p99', fmt(lp.srv_read_p99, 2) + ' ms', `p50 ${fmt(lp.srv_read_p50, 2)} · client p99 ${fmt(lp.read_p99, 1)} ms`, C.read)
@@ -287,15 +264,13 @@ function render() {
     lp.srv_write_p99 != null
       ? kpi('ScyllaDB write p99', fmt(lp.srv_write_p99, 2) + ' ms', `p50 ${fmt(lp.srv_write_p50, 2)} · client p99 ${fmt(lp.write_p99, 1)} ms`, C.write)
       : kpi('Write p99 (client)', lp.write_p99 == null ? '–' : fmt(lp.write_p99, 2) + ' ms', `p50 ${fmt(lp.write_p50, 2)} ms · counters`, C.write),
-    kpi('Laya decisions, last min', fmt(layaMin), `${fmtK(tot.laya || 0)} total · ` + (lastLaya == null ? 'none yet' : lastLaya < 5 ? 'calling now' : `last ${ago(lastLaya)} ago`), C.laya),
-    ...(s_laya(status) ? [s_laya(status)] : []),
     kpi('Games', fmtK(tot.games || 0), `${fmt(lp.games_s, 1)}/s · ${fmtK(lp.active)} active`),
     kpi('Best', fmtK(summary?.best_tile || 0), `best score ${fmtK(summary?.best_score || 0)}`),
   ].join('');
 
   lineChart('c-dps', data, [
     { get: p => p.dps.memory, color: C.memory }, { get: p => p.dps.explore, color: C.explore },
-    { get: p => p.dps.laya, color: C.laya }, { get: p => p.dps.fallback, color: C.fallback }], { stacked: true });
+    { get: p => p.dps.fallback, color: C.fallback }], { stacked: true });
   lineChart('c-hit', data, [{ get: p => p.hit == null ? null : p.hit * 100, color: C.memory }], { yMax: 100, yFmt: v => v.toFixed(0) + '%' });
   lineChart('c-score', data, [{ get: p => p.avg_score, color: C.score }], { refs: [{ v: RANDOM_BASELINE, label: 'random baseline' }] });
   const srv = data.some(p => p.srv_read_p99 != null);
@@ -316,7 +291,7 @@ function render() {
   }
   const s = status;
   document.getElementById('pills').innerHTML = [
-    ['decider', s.decider_status], ['memory', s.memory_mode], ...(s.memory_mode === 'ntuple' ? [['n-tuple', s.tuples], ['α', s.alpha], ['search', s.search_depth ? `${s.search_depth}-ply` + (s.weight_ttl_ms ? `, cache ${s.weight_ttl_ms} ms` : '') : null]] : []), ['ScyllaDB', s.scylla], ...(s.procs ? [['workers', `${s.worker_kind ?? ''} ${s.workers_busy ?? '–'}/${s.procs} busy`]] : []),
+    ['n-tuple', s.tuples], ['α', s.alpha], ['search', s.search_depth ? `${s.search_depth}-ply` + (s.weight_ttl_ms ? `, cache ${s.weight_ttl_ms} ms` : '') : null], ['ScyllaDB', s.scylla], ...(s.procs ? [['workers', `${s.worker_kind ?? ''} ${s.workers_busy ?? '–'}/${s.procs} busy`]] : []),
     ...(s.paused ? [['state', 'paused']] : [])].map(([k, v]) => `<span class="pill">${k} <b>${v ?? '–'}</b></span>`).join('');
   document.getElementById('pause').textContent = s.paused ? 'Resume' : 'Pause';
   document.querySelectorAll('#speed button').forEach(b => b.classList.toggle('on', +b.dataset.ms === s.spot_delay_ms));

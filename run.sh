@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the runner on the host (fast path on Apple Silicon: Laya uses MPS; on Linux+NVIDIA: CUDA).
+# Run the runner (dashboard + game workers) on the host.
 #   ./run.sh                          # local ScyllaDB from docker compose
 #   SCYLLA_HOSTS=node-0.xxx.cloud.scylladb.com SCYLLA_USER=scylla SCYLLA_PASSWORD=... \
 #     SCYLLA_DC=AWS_US_EAST_1 SCYLLA_RF=3 ./run.sh          # ScyllaDB Cloud

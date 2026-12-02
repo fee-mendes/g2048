@@ -1,9 +1,6 @@
 # One command: `docker compose up -d` -> ScyllaDB, the runner (web UI on :8048),
 # Prometheus (:9091) and Grafana (:3001, anonymous viewer, dashboard preloaded).
-#
-# On Apple Silicon, Laya runs much faster natively (MPS) than in Docker (CPU only):
-#   docker compose up -d scylla prometheus grafana
-#   ./run.sh             # runner on the host
+# To run the runner on the host instead (e.g. against ScyllaDB Cloud): ./run.sh
 services:
   scylla:
     image: scylladb/scylla:2026.3.1
@@ -28,12 +25,8 @@ services:
     environment:
       SCYLLA_HOSTS: scylla
       TUPLES: ${TUPLES:-4x4}
-      DECIDER: ${DECIDER:-laya}
-      LAYA_DEVICE: ${LAYA_DEVICE:-cpu}
     ports:
       - "8048:8048"
-    volumes:
-      - hf-cache:/root/.cache/huggingface
 
   prometheus:
     image: prom/prometheus:v3.5.0
@@ -58,4 +51,3 @@ services:
 
 volumes:
   scylla-data:
-  hf-cache:

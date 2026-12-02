@@ -3,3 +3,5 @@ __pycache__/
 .pytest_cache/
 models/
 worker-rs/target/
+demo/env.sh
+demo/logs/

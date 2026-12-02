@@ -2,7 +2,7 @@
 name = "g2048-worker"
 version = "0.1.0"
 edition = "2021"
-description = "2048 decision-loop game worker: plays games, reads/writes n-tuple weights in ScyllaDB, asks the Python main process for Laya decisions"
+description = "2048 decision-loop game worker: plays games, reads/writes n-tuple weights in ScyllaDB, reports to the Python dashboard process"
 
 [[bin]]
 name = "g2048-worker"

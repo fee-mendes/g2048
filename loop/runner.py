@@ -1,12 +1,11 @@
-"""Main process: live web dashboard, /metrics, the shared Laya decider, and
-RUNNER_PROCS game-worker processes (loop/worker.py).
+"""Main process: live web dashboard, /metrics, and the game workers: the Rust worker
+(worker-rs/, one multi-threaded process) or RUNNER_PROCS Python worker processes
+(loop/worker.py).
 
     python -m loop.runner            # then open http://localhost:8048
 
-Games are spread over several processes because a single Python process
-saturates one core at a few thousand decisions per second, long before
-ScyllaDB does. Laya lives here, once, so every worker's misses share one
-micro-batching queue (and one model in GPU memory).
+Python games are spread over several processes because a single Python process
+saturates one core at a few thousand decisions per second, long before ScyllaDB does.
 """
 import asyncio
 import json
@@ -23,7 +22,6 @@ import aiohttp
 from aiohttp import WSMsgType, web
 from prometheus_client import CONTENT_TYPE_LATEST, REGISTRY, generate_latest
 
-from loop.decider import make_decider
 from loop.memory import Memory
 from loop.metrics import Aggregator, PromCollector
 
@@ -45,28 +43,20 @@ class Main:
         if kind == "auto":
             kind = "rust" if RUST_WORKER.exists() else "python"
         self.worker_kind = kind
-        # MEMORY=positions (default): whole-board positions, Laya for unrecorded boards and kept
-        # learning in-process (loop/laya_live.py). MEMORY=ntuple: pattern weights (Rust or Python worker).
-        self.memory_mode = os.environ.get("MEMORY", "positions")
-        if self.memory_mode == "positions" and kind != "rust":
-            raise SystemExit("MEMORY=positions needs the Rust worker: build it with "
-                             "`cargo build --release --manifest-path worker-rs/Cargo.toml`")
         default_procs = 1 if kind == "rust" else max(1, min(8, (os.cpu_count() or 2) // 2))
         self.n_procs = env("RUNNER_PROCS", default_procs, int)
         # Rust: ~1.4k decisions/s saturates a laptop ScyllaDB node from ~16 games on; more
         # games only add queueing latency. Python workers need more games to keep busy.
-        # positions: Laya decides most moves, so enough games to fill its batches (LAYA_BATCH=64).
-        default_games = 64 if self.memory_mode == "positions" else 12 if self.worker_kind == "rust" else 60
+        default_games = 12 if self.worker_kind == "rust" else 60
         self.target_games = env("CONCURRENT_GAMES", default_games, int)
         self.n_spotlight = env("SPOTLIGHT_GAMES", 6, int)
         self.spot_delay_ms = env("SPOTLIGHT_DELAY_MS", 25, int)
         self.agg = Aggregator()
-        self.decider = make_decider(on_batch=self.agg.laya_batch)
         self.memory = Memory()           # only for TRUNCATE on reset
         self.workers = {}                # wid -> StreamWriter
         self.flushes = {}                # wid -> latest stats reply
         self.active = {}                 # wid -> active games
-        self.health = {}                 # wid -> last-second decisions, pending Laya, lost callbacks
+        self.health = {}                 # wid -> last-second decisions, lost callbacks
         self.stalled_ticks = {}
         self.clients = set()
         self.spot = {}
@@ -75,7 +65,7 @@ class Main:
 
     # --- workers ----------------------------------------------------------------
     def spawn_workers(self, port):
-        env_ = {**os.environ, "RUNNER_PROCS": str(self.n_procs), "MEMORY": self.memory_mode}
+        env_ = {**os.environ, "RUNNER_PROCS": str(self.n_procs)}
         cmd = [str(RUST_WORKER)] if self.worker_kind == "rust" else [sys.executable, "-m", "loop.worker"]
         self.procs = [subprocess.Popen(cmd + [str(i), str(port)], cwd=ROOT, env=env_)
                       for i in range(self.n_procs)]
@@ -101,12 +91,9 @@ class Main:
             while line := await reader.readline():
                 msg = json.loads(line)
                 op = msg["op"]
-                if op == "laya":
-                    asyncio.create_task(self.laya(writer, msg))
-                elif op == "stats":
+                if op == "stats":
                     self.active[msg["wid"]] = msg.pop("active")
                     self.health[msg["wid"]] = {"decisions": sum(msg["dec"].values()),
-                                               "laya_pending": msg.pop("laya_pending"),
                                                "lost_callbacks": msg.pop("lost_callbacks")}
                     self.flushes[msg["wid"]] = msg
                 elif op == "spot":
@@ -117,22 +104,13 @@ class Main:
                     wid = msg["wid"]
                     self.workers[wid] = writer
                     log.info("worker %d connected", wid)
-                    if len(self.workers) == self.n_procs and self.decider.status.startswith("ready"):
+                    if len(self.workers) == self.n_procs:
                         self.distribute()
         finally:
             if wid is not None:
                 self.workers.pop(wid, None)
                 self.active.pop(wid, None)
                 log.warning("worker %s disconnected", wid)
-
-    async def laya(self, writer, msg):
-        try:
-            move, conf, probs = await self.decider.decide(msg["cells"], msg["legal"],
-                                                            msg.get("turn", 0))
-            self.send(writer, {"op": "laya_res", "id": msg["id"], "move": move, "conf": conf,
-                               "probs": probs})
-        except Exception as e:
-            self.send(writer, {"op": "laya_res", "id": msg["id"], "error": str(e)})
 
     # --- control -----------------------------------------------------------------
     async def command(self, cmd):
@@ -153,7 +131,6 @@ class Main:
                 self.send(w, {"op": "pause"})
                 self.send(w, {"op": "reset"})
             await asyncio.get_running_loop().run_in_executor(None, self.memory.reset)
-            self.decider.reset()
             self.agg.reset()
             self.spot.clear()
             if not self.paused:
@@ -163,19 +140,15 @@ class Main:
         await self.broadcast({"type": "status", "status": self.status()})
 
     def status(self):
-        return {"decider": self.decider.name, "decider_status": self.decider.status,
-                "tuples": env("TUPLES", "4x4"), "alpha": env("ALPHA", 0.1, float),
+        return {"tuples": env("TUPLES", "4x4"), "alpha": env("ALPHA", 0.1, float),
                 "epsilon": env("EPSILON", 0.0, float), "concurrency": self.target_games,
                 "procs": self.n_procs, "workers": len(self.workers), "paused": self.paused,
                 "worker_kind": self.worker_kind, "spot_delay_ms": self.spot_delay_ms,
-                "memory_mode": self.memory_mode,
-                "laya_train": getattr(getattr(self.decider, "live", None), "status", None),
                 # The Rust worker defaults to 2-ply search with a 1 s weight cache; Python is 1-ply.
                 "search_depth": env("SEARCH_DEPTH", 2, int) if self.worker_kind == "rust" else 1,
                 "weight_ttl_ms": env("WEIGHT_TTL_MS", 1000, int) if self.worker_kind == "rust" else 0,
                 "workers_busy": sum(1 for h in self.health.values() if h["decisions"] > 0),
                 "health": self.health,
-                "laya_cache_hits": self.decider.cache_hits,
                 "scylla": os.environ.get("SCYLLA_HOSTS", "127.0.0.1")}
 
     # --- once per second -------------------------------------------------------------
@@ -275,13 +248,6 @@ class Main:
             self.clients.discard(ws)
         return ws
 
-    def start_training(self):
-        """LAYA_TRAIN=1 (default in positions mode with the Laya decider): Laya keeps
-        learning from g2048.positions, in-process (loop/laya_live.py)."""
-        default = "1" if self.memory_mode == "positions" and self.decider.name == "laya" else "0"
-        if os.environ.get("LAYA_TRAIN", default) == "1":
-            self.decider.enable_training(self.memory.session)
-
     async def h_metrics(self, request):
         return web.Response(body=generate_latest(), headers={"Content-Type": CONTENT_TYPE_LATEST})
 
@@ -301,11 +267,8 @@ class Main:
         log.info("dashboard on http://localhost:%d  (Prometheus metrics on /metrics)", port)
         asyncio.create_task(self.ticker())
         asyncio.create_task(self.scrape_server())
-        await self.decider.start()
-        log.info("decider %s; %s memory; %d %s worker process(es), %d games", self.decider.status,
-                 self.memory_mode, self.n_procs, self.worker_kind, self.target_games)
+        log.info("%d %s worker process(es), %d games", self.n_procs, self.worker_kind, self.target_games)
         self.distribute()
-        self.start_training()
         await asyncio.Event().wait()
 
     def shutdown(self):

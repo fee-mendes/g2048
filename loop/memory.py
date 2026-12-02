@@ -37,9 +37,6 @@ def _schema(rf):
         f"{{'class': 'NetworkTopologyStrategy', 'replication_factor': {rf}}}",
         f"CREATE TABLE IF NOT EXISTS {KEYSPACE}.ntuple ("
         "tuple tinyint, pattern int, weight counter, PRIMARY KEY ((tuple, pattern)))",
-        # MEMORY=positions: whole boards (engine/positions.py), one row per move played from it.
-        f"CREATE TABLE IF NOT EXISTS {KEYSPACE}.positions ("
-        "board bigint, move tinyint, plays counter, score counter, PRIMARY KEY (board, move))",
     ]
 
 
@@ -210,7 +207,6 @@ class Memory:
 
     def reset(self):
         self.session.execute("TRUNCATE ntuple", timeout=120)
-        self.session.execute("TRUNCATE positions", timeout=120)
 
     def close(self):
         self.cluster.shutdown()

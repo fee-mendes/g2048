@@ -2,11 +2,10 @@
 #
 #   sudo deploy/host-setup.sh                       # once: kernel settings, checks, NVMe
 #   docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml up -d --build
-#   (+ -f deploy/docker-compose.gpu.yml on a host with an NVIDIA GPU)
 #
 # ScyllaDB: production mode (no developer/overprovisioned mode), pinned to its own cores,
 # host networking (no Docker NAT: shard-aware routing works, lower latency), data on a
-# host directory that should be XFS on NVMe. The runner (Rust worker + Laya on CPU) is
+# host directory that should be XFS on NVMe. The runner (Rust worker + dashboard) is
 # pinned to the remaining cores. Defaults size an AWS i8g.4xlarge (Graviton4: 16 cores,
 # 128 GiB, local NVMe): ScyllaDB 8 cores / 64 GB, runner 8 cores.
 services:
@@ -28,33 +27,18 @@ services:
   runner:
     network_mode: host
     ports: !reset []
-    build:
-      context: .
-      args:
-        TORCH_INDEX: ${TORCH_INDEX:-https://download.pytorch.org/whl/cpu}
     cpuset: ${RUNNER_CPUSET:-8-15}
     environment:
       SCYLLA_HOSTS: 127.0.0.1
-      LAYA_DEVICE: ${LAYA_DEVICE:-cpu}
-      LAYA_MODEL: ${LAYA_MODEL:-convaiinnovations/laya}
-      # ntuple: memory makes nearly every decision, ScyllaDB + the Rust worker set the pace.
-      # positions: Laya makes nearly every decision; on CPU that is ~10-20 per second.
-      MEMORY: ${MEMORY:-ntuple}
       CONCURRENT_GAMES: ${CONCURRENT_GAMES:-16}
       # One Rust process uses every core in RUNNER_CPUSET; more processes split the games.
       RUNNER_PROCS: ${RUNNER_PROCS:-1}
-      # ntuple mode: 2 = expectimax + weight cache; SEARCH_DEPTH=1 WEIGHT_TTL_MS=0 = every
+      # 2 = expectimax + weight cache; SEARCH_DEPTH=1 WEIGHT_TTL_MS=0 = every
       # decision reads its ~80 patterns from ScyllaDB (the heaviest read load).
       LEARN_CAP: ${LEARN_CAP:-16}
       SEARCH_DEPTH: ${SEARCH_DEPTH:-2}
       WEIGHT_TTL_MS: ${WEIGHT_TTL_MS:-1000}
       SPOTLIGHT_GAMES: ${SPOTLIGHT_GAMES:-6}
-      LAYA_BATCH: ${LAYA_BATCH:-32}
-      # Laya's torch threads; the rest of RUNNER_CPUSET is left to the Rust worker.
-      OMP_NUM_THREADS: ${LAYA_THREADS:-4}
-    volumes:
-      - hf-cache:/root/.cache/huggingface
-      - ./models:/app/models            # fine-tuned checkpoints, e.g. LAYA_MODEL=models/laya-2048
 
   # The 65536 player (worker-rs/src/bin/arena.rs), reading every table from ScyllaDB.
   # Load the tables first (docs/scylla.md). Set SCYLLA_HOSTS to the host's address.
