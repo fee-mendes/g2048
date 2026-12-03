@@ -1,15 +1,12 @@
-"""Game worker process: plays games, talks to ScyllaDB, asks the main process
-for Laya decisions. Started by loop/runner.py (one per RUNNER_PROCS).
+"""Game worker process: plays games, reads and learns n-tuple weights in ScyllaDB,
+reports to the main process. Started by loop/runner.py (one per RUNNER_PROCS).
 
 IPC with the main process is JSON lines over a local TCP socket:
-  worker -> main  {"op": "hello", "wid"} | {"op": "laya", "id", "cells", "legal", "turn"}
-                  {"op": "stats", ...} (reply to flush) | {"op": "spot", ...}
-  main -> worker  {"op": "laya_res", "id", "move", "conf", "probs"} | {"op": "flush"}
-                  {"op": "games", "n"} | {"op": "pause"} | {"op": "resume"} | {"op": "reset"}
-                  {"op": "spot_delay", "ms"}
+  worker -> main  {"op": "hello", "wid"} | {"op": "stats", ...} (reply to flush) | {"op": "spot", ...}
+  main -> worker  {"op": "flush"} | {"op": "games", "n"} | {"op": "pause"} | {"op": "resume"}
+                  {"op": "reset"} | {"op": "spot_delay", "ms"}
 """
 import asyncio
-import itertools
 import json
 import logging
 import os
@@ -18,7 +15,6 @@ import signal
 import sys
 import time
 
-from engine.canonical import canonical, to_canonical, to_real, transform
 from engine.game2048 import MOVES, Game, slide
 from engine.ntuple import Features
 from loop.memory import Memory
@@ -37,7 +33,6 @@ class Worker:
         self.wid, self.port = wid, port
         self.features = Features(env("TUPLES", "4x4"))
         self.policy = PolicyConfig(epsilon=env("EPSILON", 0.0, float),
-                                   min_coverage=env("MIN_COVERAGE", 0.5, float),
                                    alpha=env("ALPHA", 0.1, float),
                                    scale=env("WEIGHT_SCALE", 1000, int))
         self.n_spotlight = env("SPOTLIGHT_GAMES", 6, int) if wid == 0 else 0
@@ -50,19 +45,10 @@ class Worker:
         self.running = asyncio.Event()
         self.running.set()
         self.generation = 0
-        self.pending = {}               # laya request id -> future
-        self.ids = itertools.count()
 
     # --- IPC ------------------------------------------------------------------
     def send(self, msg):
         self.writer.write((json.dumps(msg, separators=(",", ":")) + "\n").encode())
-
-    async def decide(self, cells, legal, turn):
-        rid = next(self.ids)
-        fut = asyncio.get_running_loop().create_future()
-        self.pending[rid] = fut
-        self.send({"op": "laya", "id": rid, "cells": cells, "legal": legal, "turn": turn})
-        return await fut
 
     async def serve(self):
         reader, self.writer = await asyncio.open_connection("127.0.0.1", self.port, limit=1 << 22)
@@ -73,16 +59,8 @@ class Worker:
                 os._exit(0)
             msg = json.loads(line)
             op = msg["op"]
-            if op == "laya_res":
-                fut = self.pending.pop(msg["id"], None)
-                if fut and not fut.done():
-                    if "error" in msg:
-                        fut.set_exception(RuntimeError(msg["error"]))
-                    else:
-                        fut.set_result((msg["move"], msg["conf"], msg["probs"]))
-            elif op == "flush":
+            if op == "flush":
                 self.send({"op": "stats", "wid": self.wid, "active": self.active(),
-                           "laya_pending": len(self.pending),
                            "lost_callbacks": Memory.lost_callbacks, **self.stats.flush()})
             elif op == "games":
                 self.set_games(msg["n"])
@@ -144,15 +122,6 @@ class Worker:
             options = [Option(m, gain, value(fs, weights, cfg.scale), coverage(fs, weights))
                        for m, gain, fs in opts]
             move, path = choose(options, self.rng, cfg)
-            conf = probs = None
-            if move is None:
-                # Memory barely knows these boards: Laya picks, seeing the board in
-                # canonical orientation (so symmetric boards share one cached answer).
-                _, sym = canonical(g.board)
-                legal = [to_canonical(m, sym) for m, _, _ in opts]
-                cm, conf, probs = await self.decide(transform(g.board, sym), legal, g.turns)
-                move = to_real(cm, sym)
-                probs = {to_real(m, sym): v for m, v in probs.items()}
             i = next(i for i, o in enumerate(options) if o.move == move)
             chosen, feats = options[i], opts[i][2]
             # TD(0): the previous afterstate led to (points now + value of this afterstate).
@@ -160,7 +129,7 @@ class Worker:
                 self.memory.add(td_increments(prev[0], prev[1], chosen.total, n_feat, cfg))
             prev = (feats, chosen.value)
             _, moved = g.play(move)
-            if not moved:  # every path picks a legal move; this is only a safety net
+            if not moved:  # options only hold legal moves; this is only a safety net
                 path = "fallback"
                 g.play(opts[0][0])
                 prev = (opts[0][2], options[0].value)
@@ -168,7 +137,7 @@ class Worker:
             if spot:
                 now = time.monotonic()
                 if self.spot_delay or now - last_frame >= 0.1:
-                    self.publish_spot(slot, g, path, move, options, probs, conf)
+                    self.publish_spot(slot, g, path, move, options)
                     last_frame = now
                 if self.spot_delay:
                     await asyncio.sleep(self.spot_delay)
@@ -177,15 +146,14 @@ class Worker:
                 self.memory.add(td_increments(prev[0], prev[1], 0.0, n_feat, cfg))
             self.stats.game_done(g.score, g.max_tile())
         if spot:
-            self.publish_spot(slot, g, "over", None, [], None, None)
+            self.publish_spot(slot, g, "over", None, [])
             await asyncio.sleep(2)
 
-    def publish_spot(self, slot, g, path, move, options, probs, conf):
+    def publish_spot(self, slot, g, path, move, options):
         mem = {o.move: {"value": round(o.total), "gain": o.gain, "coverage": round(o.coverage, 2)}
                for o in options}
         self.send({"op": "spot", "slot": slot, "board": g.tile_values(), "score": g.score,
-                   "turn": g.turns, "path": path, "move": move, "mem": mem,
-                   "probs": probs, "conf": conf})
+                   "turn": g.turns, "path": path, "move": move, "mem": mem})
 
     def dump(self):
         """SIGUSR1: log where this worker's tasks are waiting (kill -USR1 <pid>)."""
@@ -195,8 +163,8 @@ class Worker:
             where = "%s:%d %s" % (frames[-1].f_code.co_filename.rsplit("/", 1)[-1], frames[-1].f_lineno,
                                   frames[-1].f_code.co_name) if frames else "?"
             sites[where] = sites.get(where, 0) + 1
-        log.warning("worker %d: %d games, laya pending %d, write permits free %d, lost callbacks %d\n  %s",
-                    self.wid, self.active(), len(self.pending), self.memory._write_sem._value,
+        log.warning("worker %d: %d games, write permits free %d, lost callbacks %d\n  %s",
+                    self.wid, self.active(), self.memory._write_sem._value,
                     Memory.lost_callbacks,
                     "\n  ".join("%5d  %s" % (n, w) for w, n in sorted(sites.items(), key=lambda x: -x[1])))
 

@@ -16,8 +16,20 @@ import time
 from collections import Counter
 from multiprocessing import Pool
 
+import pickle
+
 from engine.game2048 import MOVES, Game, slide
-from scripts.distill import Teacher
+from engine.ntuple import Features
+
+
+class Teacher:
+    """n-tuple weights pickled by `python -m scripts.sim_ntuple --save`."""
+
+    def __init__(self, path):
+        with open(path, "rb") as fh:
+            d = pickle.load(fh)
+        self.w, self.scale = d["weights"], d["scale"]
+        self.features = Features(d["tuples"])
 
 T = None
 

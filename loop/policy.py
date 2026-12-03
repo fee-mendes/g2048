@@ -5,11 +5,11 @@ sum of learned weights of its cell patterns. Each turn, every legal move m is
 an option: gain (points it scores now) and value = V(afterstate), where the
 afterstate is the board right after the move, before the random tile.
 
-  memory barely knows these boards  -> ask the decider (Laya)          path=laya
-  (the best option has < MIN_COVERAGE of its patterns in memory)
-  else, one draw r:
+  one draw r:
     r < EPSILON                     -> random legal move               path=explore
     otherwise                       -> argmax gain + value             path=memory
+
+With empty memory every value is 0, so play starts out greedy on points scored.
 
 Learning is TD(0) on afterstates: after choosing the next move, the previous
 afterstate's value is moved toward what followed, gain' + V(afterstate'), and
@@ -23,7 +23,6 @@ from dataclasses import dataclass
 @dataclass
 class PolicyConfig:
     epsilon: float = 0.0          # TD learns fine greedily: tile spawns are random enough
-    min_coverage: float = 0.5     # below this, memory is too new to trust: ask Laya
     alpha: float = 0.1            # TD step size, before dividing by the number of patterns
     scale: int = 1000             # weights are stored as round(weight * scale)
 
@@ -33,7 +32,7 @@ class Option:
     move: str
     gain: int
     value: float = 0.0
-    coverage: float = 0.0         # fraction of this afterstate's patterns found in memory
+    coverage: float = 0.0         # fraction of this afterstate's patterns found in memory (shown live)
 
     @property
     def total(self):
@@ -50,9 +49,7 @@ def coverage(features, weights):
 
 
 def choose(options, rng, cfg):
-    """Return (move, path). move is None when path == 'laya' (caller asks the decider)."""
-    if max(o.coverage for o in options) < cfg.min_coverage:
-        return None, "laya"
+    """Return (move, path)."""
     if cfg.epsilon and rng.random() < cfg.epsilon:
         return rng.choice(options).move, "explore"
     return max(options, key=lambda o: o.total).move, "memory"
@@ -73,7 +70,3 @@ def td_increments(features, old_value, target, n_features, cfg):
         inc[f] = inc.get(f, 0) + step
     return inc
 
-
-def best_legal(probabilities, legal):
-    """Highest-probability legal option from a decider's per-option probabilities."""
-    return max(legal, key=lambda m: probabilities.get(m, 0.0))

@@ -8,7 +8,6 @@ use std::collections::HashMap;
 #[derive(Clone, Copy)]
 pub struct Config {
     pub epsilon: f64,
-    pub min_coverage: f64,
     pub alpha: f64,
     pub scale: i64,
 }
@@ -17,7 +16,6 @@ pub struct Config {
 pub enum Path {
     Memory,
     Explore,
-    Laya,
     Fallback,
 }
 
@@ -26,7 +24,6 @@ impl Path {
         match self {
             Path::Memory => "memory",
             Path::Explore => "explore",
-            Path::Laya => "laya",
             Path::Fallback => "fallback",
         }
     }
@@ -55,14 +52,11 @@ pub fn coverage(features: &[Feature], weights: &HashMap<Feature, i64>) -> f64 {
     features.iter().filter(|f| weights.contains_key(f)).count() as f64 / features.len() as f64
 }
 
-/// (index into options, path); None means ask the decider (Laya).
-pub fn choose(options: &[Opt], rng: &mut impl Rng, cfg: &Config) -> (Option<usize>, Path) {
-    let max_cov = options.iter().map(|o| o.coverage).fold(0.0, f64::max);
-    if max_cov < cfg.min_coverage {
-        return (None, Path::Laya);
-    }
+/// (index into options, path): a random move with probability epsilon, else the best
+/// gain + value. With empty memory every value is 0, so play starts greedy on points.
+pub fn choose(options: &[Opt], rng: &mut impl Rng, cfg: &Config) -> (usize, Path) {
     if cfg.epsilon > 0.0 && rng.gen::<f64>() < cfg.epsilon {
-        return (Some(rng.gen_range(0..options.len())), Path::Explore);
+        return (rng.gen_range(0..options.len()), Path::Explore);
     }
     let mut best = 0;
     for (i, o) in options.iter().enumerate() {
@@ -70,7 +64,7 @@ pub fn choose(options: &[Opt], rng: &mut impl Rng, cfg: &Config) -> (Option<usiz
             best = i;
         }
     }
-    (Some(best), Path::Memory)
+    (best, Path::Memory)
 }
 
 /// Counter increments moving V(features) toward target (one step per pattern occurrence).

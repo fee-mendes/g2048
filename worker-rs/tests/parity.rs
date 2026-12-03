@@ -64,7 +64,6 @@ fn slides_features_and_canonical_match() {
         assert_eq!(key, case["canonical"][0].as_str().unwrap());
         assert_eq!(sym as u64, case["canonical"][1].as_u64().unwrap());
         assert_eq!(transform(&b, sym), board(&case["transform_sym"]));
-        assert_eq!(g2048_worker::positions::position_key(&b).0, case["position_key"].as_i64().unwrap());
     }
 }
 
@@ -79,7 +78,6 @@ fn td_increments_match() {
             .collect();
         let cfg = Config {
             epsilon: 0.0,
-            min_coverage: 0.5,
             alpha: case["alpha"].as_f64().unwrap(),
             scale: case["scale"].as_i64().unwrap(),
         };

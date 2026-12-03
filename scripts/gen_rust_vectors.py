@@ -9,7 +9,6 @@ import random
 from engine.canonical import INV_MOVE_MAP, MOVE_MAP, PERMS, canonical, transform
 from engine.game2048 import MOVES, Game, slide
 from engine.ntuple import Features
-from engine.positions import position_key
 from loop.memory import flush_steps
 from loop.metrics import lat_index
 from loop.policy import PolicyConfig, td_increments
@@ -46,7 +45,6 @@ for b in boards:
         "f46": [list(f) for f in f46(b)],
         "canonical": [key, sym],
         "transform_sym": transform(b, sym),
-        "position_key": position_key(b)[0],
     })
 for _ in range(200):
     feats = [(rng.randrange(4), rng.randrange(1 << 16)) for _ in range(rng.randrange(1, 40))]

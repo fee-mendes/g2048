@@ -25,12 +25,6 @@ if [ "$fstype" != "xfs" ]; then
 fi
 
 command -v docker >/dev/null || { echo "Docker is not installed"; exit 1; }
-if command -v nvidia-smi >/dev/null; then
-  nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
-  docker info 2>/dev/null | grep -qi nvidia || echo "WARNING: NVIDIA container toolkit not configured for Docker"
-else
-  echo "No NVIDIA GPU: Laya runs on CPU (the default in deploy/docker-compose.prod.yml)."
-fi
 echo "Architecture: $(uname -m)"
 nproc; free -g | head -2
 echo "Host ready. Size SCYLLA_SMP / SCYLLA_CPUSET / SCYLLA_MEMORY / RUNNER_CPUSET to this machine."

@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1700" height="520" viewBox="0 0 1700 520" font-family="Roboto, 'Helvetica Neue', Arial, sans-serif">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6B7280"/></marker><marker id="aN" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3266E3"/></marker><marker id="aE" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#E8740C"/></marker></defs>
+<text x="690.0" y="34.0" font-size="22" fill="#6B7280" text-anchor="middle" font-weight="400" >key</text>
+<text x="1150.0" y="34.0" font-size="22" fill="#6B7280" text-anchor="middle" font-weight="400" >one row</text>
+<text x="1560.0" y="34.0" font-size="22" fill="#6B7280" text-anchor="middle" font-weight="400" >reads per move</text>
+<text x="330.0" y="119.0" font-size="28" fill="#2E3440" text-anchor="end" font-weight="700" >n-tuple weights</text>
+<rect x="540.0" y="84" width="300" height="52" rx="26" fill="none" stroke="#3266E3" stroke-width="3"/><text x="690.0" y="118.0" font-size="22" fill="#2E3440" text-anchor="middle" font-weight="700" font-family="Roboto Mono, Menlo, monospace">(tuple, pattern)</text>
+<line x1="850.0" y1="110.0" x2="950.0" y2="110.0" stroke="#6B7280" stroke-width="3" marker-end="url(#arr)"/>
+<rect x="1110" y="80" width="80" height="60" rx="10" fill="#3266E3"/>
+<text x="1150.0" y="120.0" font-size="28" fill="#FFFFFF" text-anchor="middle" font-weight="700" >+=</text>
+<text x="1150.0" y="170.0" font-size="20" fill="#6B7280" text-anchor="middle" font-weight="400" >1 counter</text>
+<text x="1560.0" y="122.0" font-size="34" fill="#2E3440" text-anchor="middle" font-weight="700" >~950</text>
+<text x="330.0" y="264.0" font-size="28" fill="#2E3440" text-anchor="end" font-weight="700" >lookup tables</text>
+<rect x="540.0" y="229" width="300" height="52" rx="26" fill="none" stroke="#14A3B8" stroke-width="3"/><text x="690.0" y="263.0" font-size="22" fill="#2E3440" text-anchor="middle" font-weight="700" font-family="Roboto Mono, Menlo, monospace">(file, chunk)</text>
+<line x1="850.0" y1="255.0" x2="950.0" y2="255.0" stroke="#6B7280" stroke-width="3" marker-end="url(#arr)"/>
+<rect x="970.0" y="225" width="13.0" height="60" rx="2" fill="#14A3B8" opacity="0.55"/>
+<rect x="985.0" y="225" width="13.0" height="60" rx="2" fill="#14A3B8" opacity="0.68"/>
+<rect x="1000.0" y="225" width="13.0" height="60" rx="2" fill="#14A3B8" opacity="0.81"/>
+<rect x="1015.0" y="225" width="13.0" height="60" rx="2" fill="#14A3B8" opacity="0.94"/>
+<rect x="1030.0" y="225" width="13.0" height="60" rx="2" fill="#14A3B8" opacity="0.62"/>
+<rect x="1045.0" y="225" width="13.0" height="60" rx="2" fill="#14A3B8" opacity="0.76"/>
+<rect x="1060.0" y="225" width="13.0" height="60" rx="2" fill="#14A3B8" opacity="0.89"/>
+<rect x="1075.0" y="225" width="13.0" height="60" rx="2" fill="#14A3B8" opacity="0.57"/>
+<rect x="1090.0" y="225" width="13.0" height="60" rx="2" fill="#14A3B8" opacity="0.70"/>
+<rect x="1105.0" y="225" width="13.0" height="60" rx="2" fill="#14A3B8" opacity="0.83"/>
+<rect x="1120.0" y="225" width="13.0" height="60" rx="2" fill="#14A3B8" opacity="0.96"/>
+<rect x="1135.0" y="225" width="13.0" height="60" rx="2" fill="#14A3B8" opacity="0.64"/>
+<rect x="1150.0" y="225" width="13.0" height="60" rx="2" fill="#14A3B8" opacity="0.78"/>
+<rect x="1165.0" y="225" width="13.0" height="60" rx="2" fill="#14A3B8" opacity="0.91"/>
+<rect x="1180.0" y="225" width="13.0" height="60" rx="2" fill="#14A3B8" opacity="0.59"/>
+<rect x="1195.0" y="225" width="13.0" height="60" rx="2" fill="#14A3B8" opacity="0.72"/>
+<rect x="1210.0" y="225" width="13.0" height="60" rx="2" fill="#14A3B8" opacity="0.85"/>
+<rect x="1225.0" y="225" width="13.0" height="60" rx="2" fill="#14A3B8" opacity="0.98"/>
+<rect x="1240.0" y="225" width="13.0" height="60" rx="2" fill="#14A3B8" opacity="0.66"/>
+<rect x="1255.0" y="225" width="13.0" height="60" rx="2" fill="#14A3B8" opacity="0.79"/>
+<rect x="1270.0" y="225" width="13.0" height="60" rx="2" fill="#14A3B8" opacity="0.93"/>
+<rect x="1285.0" y="225" width="13.0" height="60" rx="2" fill="#14A3B8" opacity="0.61"/>
+<rect x="1300.0" y="225" width="13.0" height="60" rx="2" fill="#14A3B8" opacity="0.74"/>
+<rect x="1315.0" y="225" width="13.0" height="60" rx="2" fill="#14A3B8" opacity="0.87"/>
+<text x="1150.0" y="315.0" font-size="20" fill="#6B7280" text-anchor="middle" font-weight="400" >512 entries · 1 KB</text>
+<text x="1560.0" y="267.0" font-size="34" fill="#2E3440" text-anchor="middle" font-weight="700" >≤ 8</text>
+<text x="330.0" y="409.0" font-size="28" fill="#2E3440" text-anchor="end" font-weight="700" >chain + endgame</text>
+<rect x="540.0" y="374" width="300" height="52" rx="26" fill="none" stroke="#E8740C" stroke-width="3"/><text x="690.0" y="408.0" font-size="22" fill="#2E3440" text-anchor="middle" font-weight="700" font-family="Roboto Mono, Menlo, monospace">(layout, layer, part)</text>
+<line x1="850.0" y1="400.0" x2="950.0" y2="400.0" stroke="#6B7280" stroke-width="3" marker-end="url(#arr)"/>
+<rect x="970.0" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.55"/>
+<rect x="977.5" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.62"/>
+<rect x="985.0" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.68"/>
+<rect x="992.5" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.75"/>
+<rect x="1000.0" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.81"/>
+<rect x="1007.5" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.88"/>
+<rect x="1015.0" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.94"/>
+<rect x="1022.5" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.56"/>
+<rect x="1030.0" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.62"/>
+<rect x="1037.5" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.69"/>
+<rect x="1045.0" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.76"/>
+<rect x="1052.5" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.82"/>
+<rect x="1060.0" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.89"/>
+<rect x="1067.5" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.95"/>
+<rect x="1075.0" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.57"/>
+<rect x="1082.5" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.63"/>
+<rect x="1090.0" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.70"/>
+<rect x="1097.5" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.77"/>
+<rect x="1105.0" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.83"/>
+<rect x="1112.5" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.90"/>
+<rect x="1120.0" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.96"/>
+<rect x="1127.5" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.58"/>
+<rect x="1135.0" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.64"/>
+<rect x="1142.5" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.71"/>
+<rect x="1150.0" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.78"/>
+<rect x="1157.5" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.84"/>
+<rect x="1165.0" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.91"/>
+<rect x="1172.5" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.97"/>
+<rect x="1180.0" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.59"/>
+<rect x="1187.5" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.65"/>
+<rect x="1195.0" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.72"/>
+<rect x="1202.5" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.78"/>
+<rect x="1210.0" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.85"/>
+<rect x="1217.5" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.92"/>
+<rect x="1225.0" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.98"/>
+<rect x="1232.5" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.60"/>
+<rect x="1240.0" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.66"/>
+<rect x="1247.5" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.73"/>
+<rect x="1255.0" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.79"/>
+<rect x="1262.5" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.86"/>
+<rect x="1270.0" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.93"/>
+<rect x="1277.5" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.99"/>
+<rect x="1285.0" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.61"/>
+<rect x="1292.5" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.67"/>
+<rect x="1300.0" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.74"/>
+<rect x="1307.5" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.80"/>
+<rect x="1315.0" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.87"/>
+<rect x="1322.5" y="370" width="5.5" height="60" rx="2" fill="#E8740C" opacity="0.93"/>
+<text x="1150.0" y="460.0" font-size="20" fill="#6B7280" text-anchor="middle" font-weight="400" >1,024 positions · 8 KB</text>
+<text x="1560.0" y="412.0" font-size="34" fill="#2E3440" text-anchor="middle" font-weight="700" >≤ 4</text>
+<text x="850.0" y="500.0" font-size="21" fill="#6B7280" text-anchor="middle" font-weight="400" >every row is read by its full key · all reads of a move go out as one concurrent batch</text>
+</svg>

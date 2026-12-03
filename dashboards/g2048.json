@@ -1,5 +1,5 @@
 {
- "title": "2048 Decision Loop \u2014 Laya + ScyllaDB",
+ "title": "2048 Decision Loop \u2014 ScyllaDB",
  "uid": "g2048",
  "schemaVersion": 39,
  "refresh": "5s",
@@ -520,7 +520,7 @@
   {
    "id": 12,
    "type": "timeseries",
-   "title": "Laya states / s and Scylla ops / s",
+   "title": "ScyllaDB ops / s",
    "datasource": {
     "type": "prometheus",
     "uid": "prom"
@@ -555,15 +555,6 @@
    },
    "targets": [
     {
-     "refId": "A",
-     "expr": "rate(laya_states_total[1m])",
-     "legendFormat": "Laya states/s",
-     "datasource": {
-      "type": "prometheus",
-      "uid": "prom"
-     }
-    },
-    {
      "refId": "B",
      "expr": "sum(rate(scylla_read_latency_seconds_count[1m]))",
      "legendFormat": "reads/s",
@@ -585,7 +576,6 @@
   }
  ],
  "tags": [
-  "scylladb",
-  "laya"
+  "scylladb"
  ]
 }

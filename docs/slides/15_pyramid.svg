@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1700" height="760" viewBox="0 0 1700 760" font-family="Roboto, 'Helvetica Neue', Arial, sans-serif">
+<path d="M225.0,698.0 L1375.0,698.0 L1293.3,492.0 L306.6,492.0 Z" fill="#3266E3"/>
+<text x="800.0" y="606.0" font-size="32" fill="#FFFFFF" text-anchor="middle" font-weight="700">n-tuple network</text>
+<path d="M306.6,488.0 L738.8,488.0 L778.8,282.0 L640.1,282.0 Z" fill="#14A3B8"/>
+<text x="617.1" y="394.0" font-size="24" fill="#FFFFFF" text-anchor="middle" font-weight="700">lookup tables</text>
+<path d="M742.8,488.0 L1024.9,488.0 L871.5,282.0 L782.8,282.0 Z" fill="#8B5CF6"/>
+<text x="855.5" y="394.0" font-size="24" fill="#FFFFFF" text-anchor="middle" font-weight="700">chain tables</text>
+<path d="M1028.9,488.0 L1293.3,488.0 L959.8,282.0 L875.5,282.0 Z" fill="#9AA3AF"/>
+<text x="1038.4" y="394.0" font-size="24" fill="#FFFFFF" text-anchor="middle" font-weight="700">search</text>
+<path d="M640.1,278.0 L959.9,278.0 L822.4,72.0 L777.6,72.0 Z" fill="#E8740C"/>
+<text x="800.0" y="230.0" font-size="26" fill="#FFFFFF" text-anchor="middle" font-weight="700">endgame</text>
+<text x="800.0" y="260.0" font-size="26" fill="#FFFFFF" text-anchor="middle" font-weight="700">table</text>
+<text x="201.0" y="709.0" font-size="26" fill="#6B7280" text-anchor="end" font-weight="400">100%</text>
+<text x="282.6" y="499.0" font-size="26" fill="#6B7280" text-anchor="end" font-weight="400">85.8%</text>
+<text x="616.1" y="289.0" font-size="26" fill="#6B7280" text-anchor="end" font-weight="400">27.8%</text>
+<text x="680.0" y="81.0" font-size="26" fill="#6B7280" text-anchor="end" font-weight="400">3.9%</text>
+<text x="201.0" y="744.0" font-size="20" fill="#6B7280" text-anchor="end" font-weight="400">of games</text>
+<line x1="1383.0" y1="700" x2="1415.0" y2="700" stroke="#6B7280" stroke-width="2" stroke-dasharray="4 4"/>
+<rect x="1415.0" y="674" width="90" height="52" rx="10" fill="#D4F3F8"/>
+<text x="1460.0" y="709.0" font-size="24" fill="#2E3440" text-anchor="middle" font-weight="700">2</text>
+<line x1="1301.3" y1="490" x2="1333.3" y2="490" stroke="#6B7280" stroke-width="2" stroke-dasharray="4 4"/>
+<rect x="1333.3" y="464" width="90" height="52" rx="10" fill="#1E3A9E"/>
+<text x="1378.3" y="499.0" font-size="24" fill="#FFFFFF" text-anchor="middle" font-weight="700">16384</text>
+<line x1="967.9" y1="280" x2="999.9" y2="280" stroke="#6B7280" stroke-width="2" stroke-dasharray="4 4"/>
+<rect x="999.9" y="254" width="210" height="52" rx="10" fill="#1E3A9E"/>
+<text x="1104.8" y="289.0" font-size="24" fill="#FFFFFF" text-anchor="middle" font-weight="700">32768 … 2048</text>
+<line x1="830.4" y1="70" x2="960.0" y2="70" stroke="#6B7280" stroke-width="2" stroke-dasharray="4 4"/>
+<rect x="960.0" y="44" width="90" height="52" rx="10" fill="#1E3A9E"/>
+<text x="1005.0" y="79.0" font-size="24" fill="#FFFFFF" text-anchor="middle" font-weight="700">65536</text>
+</svg>

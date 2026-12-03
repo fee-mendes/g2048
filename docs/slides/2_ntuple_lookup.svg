@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1780" height="700" viewBox="0 0 1780 700" font-family="Roboto, 'Helvetica Neue', Arial, sans-serif">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6B7280"/></marker><marker id="arrB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3266E3"/></marker></defs>
+<text x="192.0" y="110" font-size="24" fill="#6B7280" text-anchor="middle" font-weight="400" >Afterstate (board after a move)</text>
+<g><rect x="40" y="150" width="70" height="70" rx="8.4" fill="#304CA7"/><text x="75.0" y="191.804" font-size="18.900000000000002" fill="#FFFFFF" text-anchor="middle" font-weight="700" >1024</text></g><g><rect x="118" y="150" width="70" height="70" rx="8.4" fill="#425FB0"/><text x="153.0" y="193.316" font-size="23.1" fill="#FFFFFF" text-anchor="middle" font-weight="700" >512</text></g><g><rect x="196" y="150" width="70" height="70" rx="8.4" fill="#6784C2"/><text x="231.0" y="193.316" font-size="23.1" fill="#FFFFFF" text-anchor="middle" font-weight="700" >128</text></g><g><rect x="274" y="150" width="70" height="70" rx="8.4" fill="#8BA9D4"/><text x="309.0" y="195.08" font-size="28.0" fill="#FFFFFF" text-anchor="middle" font-weight="700" >32</text></g><g><rect x="40" y="228" width="70" height="70" rx="8.4" fill="#9DBCDD"/><text x="75.0" y="273.08" font-size="28.0" fill="#2E3440" text-anchor="middle" font-weight="700" >16</text></g><g><rect x="118" y="228" width="70" height="70" rx="8.4" fill="#7996CB"/><text x="153.0" y="273.08" font-size="28.0" fill="#FFFFFF" text-anchor="middle" font-weight="700" >64</text></g><g><rect x="196" y="228" width="70" height="70" rx="8.4" fill="#B0CEE6"/><text x="231.0" y="273.08" font-size="28.0" fill="#2E3440" text-anchor="middle" font-weight="700" >8</text></g><g><rect x="274" y="228" width="70" height="70" rx="8.4" fill="#C2E0EF"/><text x="309.0" y="273.08" font-size="28.0" fill="#2E3440" text-anchor="middle" font-weight="700" >4</text></g><g><rect x="40" y="306" width="70" height="70" rx="8.4" fill="#C2E0EF"/><text x="75.0" y="351.08" font-size="28.0" fill="#2E3440" text-anchor="middle" font-weight="700" >4</text></g><g><rect x="118" y="306" width="70" height="70" rx="8.4" fill="#D4F3F8"/><text x="153.0" y="351.08" font-size="28.0" fill="#2E3440" text-anchor="middle" font-weight="700" >2</text></g><g><rect x="196" y="306" width="70" height="70" rx="8.4" fill="#E6EBF2"/></g><g><rect x="274" y="306" width="70" height="70" rx="8.4" fill="#D4F3F8"/><text x="309.0" y="351.08" font-size="28.0" fill="#2E3440" text-anchor="middle" font-weight="700" >2</text></g><g><rect x="40" y="384" width="70" height="70" rx="8.4" fill="#D4F3F8"/><text x="75.0" y="429.08" font-size="28.0" fill="#2E3440" text-anchor="middle" font-weight="700" >2</text></g><g><rect x="118" y="384" width="70" height="70" rx="8.4" fill="#E6EBF2"/></g><g><rect x="196" y="384" width="70" height="70" rx="8.4" fill="#E6EBF2"/></g><g><rect x="274" y="384" width="70" height="70" rx="8.4" fill="#E6EBF2"/></g>
+<rect x="33.0" y="143.0" width="318.0" height="84.0" rx="12.6" fill="none" stroke="#3266E3" stroke-width="4"/>
+<rect x="33.0" y="221.0" width="318.0" height="84.0" rx="12.6" fill="none" stroke="#3CC8DE" stroke-width="4"/>
+
+
+<text x="565" y="80" font-size="22" fill="#6B7280" text-anchor="middle" font-weight="400" >4-cell pattern</text>
+<text x="940" y="80" font-size="22" fill="#6B7280" text-anchor="middle" font-weight="400" >row key (tuple, pattern)</text>
+<text x="1315" y="80" font-size="22" fill="#6B7280" text-anchor="middle" font-weight="400" >weight</text>
+<g><rect x="470" y="142.0" width="44" height="44" rx="5.3" fill="#304CA7"/><text x="492.0" y="168.2768" font-size="11.88" fill="#FFFFFF" text-anchor="middle" font-weight="700" >1024</text></g>
+<g><rect x="519" y="142.0" width="44" height="44" rx="5.3" fill="#425FB0"/><text x="541.0" y="169.2272" font-size="14.520000000000001" fill="#FFFFFF" text-anchor="middle" font-weight="700" >512</text></g>
+<g><rect x="568" y="142.0" width="44" height="44" rx="5.3" fill="#6784C2"/><text x="590.0" y="169.2272" font-size="14.520000000000001" fill="#FFFFFF" text-anchor="middle" font-weight="700" >128</text></g>
+<g><rect x="617" y="142.0" width="44" height="44" rx="5.3" fill="#8BA9D4"/><text x="639.0" y="170.336" font-size="17.6" fill="#FFFFFF" text-anchor="middle" font-weight="700" >32</text></g>
+<rect x="464" y="136.0" width="203" height="56" rx="9" fill="none" stroke="#3266E3" stroke-width="4"/>
+<line x1="690" y1="164" x2="770" y2="164" stroke="#6B7280" stroke-width="3" marker-end="url(#arr)"/>
+<rect x="780" y="136" width="320" height="56" rx="28" fill="none" stroke="#3266E3" stroke-width="3"/>
+<text x="940" y="173" font-size="26" fill="#2E3440" text-anchor="middle" font-weight="700" font-family="Roboto Mono, Menlo, monospace">(0, 0xA975)</text>
+<line x1="1110" y1="164" x2="1230" y2="164" stroke="#6B7280" stroke-width="3" marker-end="url(#arr)"/>
+<text x="1315" y="174" font-size="30" fill="#3266E3" text-anchor="middle" font-weight="700" >+412.7</text>
+<g><rect x="470" y="267.0" width="44" height="44" rx="5.3" fill="#9DBCDD"/><text x="492.0" y="295.336" font-size="17.6" fill="#2E3440" text-anchor="middle" font-weight="700" >16</text></g>
+<g><rect x="519" y="267.0" width="44" height="44" rx="5.3" fill="#7996CB"/><text x="541.0" y="295.336" font-size="17.6" fill="#FFFFFF" text-anchor="middle" font-weight="700" >64</text></g>
+<g><rect x="568" y="267.0" width="44" height="44" rx="5.3" fill="#B0CEE6"/><text x="590.0" y="295.336" font-size="17.6" fill="#2E3440" text-anchor="middle" font-weight="700" >8</text></g>
+<g><rect x="617" y="267.0" width="44" height="44" rx="5.3" fill="#C2E0EF"/><text x="639.0" y="295.336" font-size="17.6" fill="#2E3440" text-anchor="middle" font-weight="700" >4</text></g>
+<rect x="464" y="261.0" width="203" height="56" rx="9" fill="none" stroke="#3CC8DE" stroke-width="4"/>
+<line x1="690" y1="289" x2="770" y2="289" stroke="#6B7280" stroke-width="3" marker-end="url(#arr)"/>
+<rect x="780" y="261" width="320" height="56" rx="28" fill="none" stroke="#3CC8DE" stroke-width="3"/>
+<text x="940" y="298" font-size="26" fill="#2E3440" text-anchor="middle" font-weight="700" font-family="Roboto Mono, Menlo, monospace">(1, 0x4632)</text>
+<line x1="1110" y1="289" x2="1230" y2="289" stroke="#6B7280" stroke-width="3" marker-end="url(#arr)"/>
+<text x="1315" y="299" font-size="30" fill="#3CC8DE" text-anchor="middle" font-weight="700" >+88.3</text>
+<g><rect x="518" y="368" width="41.8" height="41.8" rx="5.0" fill="#304CA7"/><text x="538.9" y="392.96295999999995" font-size="11.286" fill="#FFFFFF" text-anchor="middle" font-weight="700" >1024</text></g>
+<g><rect x="567" y="368" width="41.8" height="41.8" rx="5.0" fill="#425FB0"/><text x="587.9" y="393.86584" font-size="13.794" fill="#FFFFFF" text-anchor="middle" font-weight="700" >512</text></g>
+<g><rect x="518" y="417" width="41.8" height="41.8" rx="5.0" fill="#9DBCDD"/><text x="538.9" y="443.9192" font-size="16.72" fill="#2E3440" text-anchor="middle" font-weight="700" >16</text></g>
+<g><rect x="567" y="417" width="41.8" height="41.8" rx="5.0" fill="#7996CB"/><text x="587.9" y="443.9192" font-size="16.72" fill="#FFFFFF" text-anchor="middle" font-weight="700" >64</text></g>
+<rect x="512" y="362" width="103" height="101" rx="9" fill="none" stroke="#6B4FD8" stroke-width="4"/>
+<line x1="690" y1="414" x2="770" y2="414" stroke="#6B7280" stroke-width="3" marker-end="url(#arr)"/>
+<rect x="780" y="386" width="320" height="56" rx="28" fill="none" stroke="#6B4FD8" stroke-width="3"/>
+<text x="940" y="423" font-size="26" fill="#2E3440" text-anchor="middle" font-weight="700" font-family="Roboto Mono, Menlo, monospace">(2, 0xA946)</text>
+<line x1="1110" y1="414" x2="1230" y2="414" stroke="#6B7280" stroke-width="3" marker-end="url(#arr)"/>
+<text x="1315" y="424" font-size="30" fill="#6B4FD8" text-anchor="middle" font-weight="700" >+297.1</text>
+<g><rect x="518" y="493" width="41.8" height="41.8" rx="5.0" fill="#7996CB"/><text x="538.9" y="519.9191999999999" font-size="16.72" fill="#FFFFFF" text-anchor="middle" font-weight="700" >64</text></g>
+<g><rect x="567" y="493" width="41.8" height="41.8" rx="5.0" fill="#B0CEE6"/><text x="587.9" y="519.9191999999999" font-size="16.72" fill="#2E3440" text-anchor="middle" font-weight="700" >8</text></g>
+<g><rect x="518" y="542" width="41.8" height="41.8" rx="5.0" fill="#D4F3F8"/><text x="538.9" y="568.9191999999999" font-size="16.72" fill="#2E3440" text-anchor="middle" font-weight="700" >2</text></g>
+<g><rect x="567" y="542" width="41.8" height="41.8" rx="5.0" fill="#E6EBF2"/></g>
+<rect x="512" y="487" width="103" height="101" rx="9" fill="none" stroke="#F08A24" stroke-width="4"/>
+<line x1="690" y1="539" x2="770" y2="539" stroke="#6B7280" stroke-width="3" marker-end="url(#arr)"/>
+<rect x="780" y="511" width="320" height="56" rx="28" fill="none" stroke="#F08A24" stroke-width="3"/>
+<text x="940" y="548" font-size="26" fill="#2E3440" text-anchor="middle" font-weight="700" font-family="Roboto Mono, Menlo, monospace">(3, 0x6310)</text>
+<line x1="1110" y1="539" x2="1230" y2="539" stroke="#6B7280" stroke-width="3" marker-end="url(#arr)"/>
+<text x="1315" y="549" font-size="30" fill="#F08A24" text-anchor="middle" font-weight="700" >−15.4</text>
+<path d="M1470,154 q18,0 18,18 L1488,333.5 q0,18 18,18 q-18,0 -18,18 L1488,531 q0,18 -18,18" fill="none" stroke="#6B7280" stroke-width="3"/>
+<text x="1630" y="311.5" font-size="84" fill="#3266E3" text-anchor="middle" font-weight="700" >Σ</text>
+<text x="1630" y="371.5" font-size="32" fill="#2E3440" text-anchor="middle" font-weight="700" >V(board)</text>
+<text x="1630" y="411.5" font-size="30" fill="#2E3440" text-anchor="middle" font-weight="700" >= 21,380</text>
+<text x="1630" y="447.5" font-size="21" fill="#6B7280" text-anchor="middle" font-weight="400" >sum of all 32 weights</text>
+<text x="1630" y="475.5" font-size="21" fill="#6B7280" text-anchor="middle" font-weight="400" >(4 of 32 shown)</text>
+<text x="890.0" y="670" font-size="22" fill="#6B7280" text-anchor="middle" font-weight="400" font-style="italic">Each key is one single-row partition in ScyllaDB:   SELECT weight FROM ntuple WHERE tuple = ? AND pattern = ?</text>
+</svg>

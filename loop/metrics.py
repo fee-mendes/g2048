@@ -12,7 +12,7 @@ from collections import Counter, deque
 from prometheus_client.core import (CounterMetricFamily, GaugeMetricFamily,
                                     HistogramMetricFamily)
 
-PATHS = ("memory", "explore", "laya", "fallback")
+PATHS = ("memory", "explore", "fallback")
 
 # Log-spaced latency buckets from 10us to ~10s (20% apart); mergeable across processes.
 _LAT_MIN, _LAT_GROWTH, _LAT_N = 10e-6, 1.2, 80
@@ -101,21 +101,12 @@ class Aggregator:
         self.recent_tiles = deque(maxlen=1000)
         self.turn_hits, self.turn_total = Counter(), Counter()
         self.best_score = self.best_tile = 0
-        self._laya = [0, 0, []]          # states, calls, latencies since last tick
         self.server = {}                 # latest server-side latency from ScyllaDB
         # Cumulative, for Prometheus (never reset: Prometheus counters must be monotonic).
         if not hasattr(self, "cum"):
             self.cum = {"dec": Counter(), "reads": [0] * _LAT_N, "writes": [0] * _LAT_N,
                         "errors": Counter(), "games": 0, "score_sum": 0,
-                        "score_b": [0] * len(SCORE_BUCKETS), "tile_b": [0] * len(TILE_BUCKETS),
-                        "laya_states": 0, "laya_calls": 0}
-
-    def laya_batch(self, n, seconds):
-        self._laya[0] += n
-        self._laya[1] += 1
-        self._laya[2].append(seconds)
-        self.cum["laya_states"] += n
-        self.cum["laya_calls"] += 1
+                        "score_b": [0] * len(SCORE_BUCKETS), "tile_b": [0] * len(TILE_BUCKETS)}
 
     def tick(self, flushes, extra):
         now = time.time()
@@ -142,7 +133,6 @@ class Aggregator:
             self.best_score = max(self.best_score, score)
             self.best_tile = max(self.best_tile, tile)
         n = sum(dec.values())
-        lat = sorted(self._laya[2])
         point = {
             "t": round(now - self.t0, 1),
             "dps": {p: round(dec[p] / dt, 1) for p in PATHS},
@@ -153,13 +143,9 @@ class Aggregator:
             "read_p50": _ms(lat_percentile(reads, .5)), "read_p99": _ms(lat_percentile(reads, .99)),
             "write_p50": _ms(lat_percentile(writes, .5)), "write_p99": _ms(lat_percentile(writes, .99)),
             "reads_s": round(sum(reads) / dt), "writes_s": round(sum(writes) / dt),
-            "laya_states_s": round(self._laya[0] / dt, 1),
-            "laya_batch_ms": _ms(lat[len(lat) // 2]) if lat else None,
-            "laya_avg_batch": round(self._laya[0] / self._laya[1], 1) if self._laya[1] else None,
             **self.server,
             **extra,
         }
-        self._laya = [0, 0, []]
         self.history.append(point)
         return point
 
@@ -222,8 +208,6 @@ class PromCollector:
                     c["games"], c["score_sum"])
         yield _hist("game_max_tile", "Largest tile per game", TILE_BUCKETS, c["tile_b"], c["games"], 0)
         yield GaugeMetricFamily("active_games", "Games in progress", value=self.active_games())
-        yield CounterMetricFamily("laya_states", "States sent to Laya", value=c["laya_states"])
-        yield CounterMetricFamily("laya_calls", "Laya model calls", value=c["laya_calls"])
 
 
 def _hist(name, doc, bounds, cum_counts, count, total):

@@ -57,7 +57,7 @@ impl Latency {
 
 /// Decisions and finished games since the last flush (far less frequent than requests).
 pub struct WorkerStats {
-    dec: [u64; 4],
+    dec: [u64; 3],
     games: Vec<(u64, u64)>,
     turn_hits: [u64; 13],
     turn_total: [u64; 13],
@@ -66,7 +66,7 @@ pub struct WorkerStats {
 impl Default for WorkerStats {
     fn default() -> Self {
         WorkerStats {
-            dec: [0; 4],
+            dec: [0; 3],
             games: Vec::new(),
             turn_hits: [0; 13],
             turn_total: [0; 13],
@@ -91,7 +91,7 @@ impl WorkerStats {
     /// JSON fields of a "stats" reply; resets the counters (and the latency buckets).
     pub fn flush(&mut self, lat: &Latency) -> Map<String, Value> {
         let s = std::mem::take(self);
-        let paths = [Path::Memory, Path::Explore, Path::Laya, Path::Fallback];
+        let paths = [Path::Memory, Path::Explore, Path::Fallback];
         let dec: Map<String, Value> =
             paths.iter().map(|p| (p.name().to_string(), json!(s.dec[*p as usize]))).collect();
         let buckets = |a: &[u64; 13]| -> Map<String, Value> {

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="400" viewBox="0 0 1500 400" font-family="Roboto, 'Helvetica Neue', Arial, sans-serif">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6B7280"/></marker><marker id="arrB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3266E3"/></marker></defs>
+<text x="40" y="106" font-size="28" fill="#2E3440" text-anchor="start" font-weight="700" >Every possible board</text>
+<rect x="470" y="70" width="925.0" height="56" rx="10" fill="#C7CFDB"/>
+<text x="1376.96" y="107" font-size="26" fill="#2E3440" text-anchor="end" font-weight="700" >16¹⁶ ≈ 1.8 × 10¹⁹</text>
+<text x="40" y="236" font-size="28" fill="#2E3440" text-anchor="start" font-weight="700" >N-tuple table (4 × 4-cell)</text>
+<rect x="470" y="200" width="260.2" height="56" rx="10" fill="#3266E3"/>
+<text x="746.16" y="237" font-size="26" fill="#3266E3" text-anchor="start" font-weight="700" >4 × 16⁴ = 262,144 rows (~2 MB)</text>
+<line x1="470" y1="330" x2="1430" y2="330" stroke="#6B7280" stroke-width="2"/>
+<line x1="470.0" y1="330" x2="470.0" y2="340" stroke="#6B7280" stroke-width="2"/>
+<text x="470.0" y="366" font-size="20" fill="#6B7280" text-anchor="middle" font-weight="400" >1</text>
+<line x1="710.0" y1="330" x2="710.0" y2="340" stroke="#6B7280" stroke-width="2"/>
+<text x="710.0" y="366" font-size="20" fill="#6B7280" text-anchor="middle" font-weight="400" >10⁵</text>
+<line x1="950.0" y1="330" x2="950.0" y2="340" stroke="#6B7280" stroke-width="2"/>
+<text x="950.0" y="366" font-size="20" fill="#6B7280" text-anchor="middle" font-weight="400" >10¹⁰</text>
+<line x1="1190.0" y1="330" x2="1190.0" y2="340" stroke="#6B7280" stroke-width="2"/>
+<text x="1190.0" y="366" font-size="20" fill="#6B7280" text-anchor="middle" font-weight="400" >10¹⁵</text>
+<line x1="1430.0" y1="330" x2="1430.0" y2="340" stroke="#6B7280" stroke-width="2"/>
+<text x="1430.0" y="366" font-size="20" fill="#6B7280" text-anchor="middle" font-weight="400" >10²⁰</text>
+<text x="40" y="366" font-size="20" fill="#6B7280" text-anchor="start" font-weight="400" font-style="italic">log scale</text>
+<text x="926.0" y="288" font-size="22" fill="#3266E3" text-anchor="middle" font-weight="700" >≈ 70 trillion× smaller, and it generalizes to boards never seen</text>
+</svg>

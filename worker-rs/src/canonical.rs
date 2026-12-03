@@ -1,5 +1,4 @@
-//! The 8 symmetries of the board, mirroring engine/canonical.py (exact key mode only:
-//! the Rust worker uses it to show Laya boards in canonical orientation).
+//! The 8 symmetries of the board, mirroring engine/canonical.py (exact key mode only).
 
 use crate::game::{Board, MOVES};
 use std::sync::OnceLock;
